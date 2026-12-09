@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Export the paper's trained networks into the live demo's weight file.
 
-Writes live_demo/nca-weights.js (``window.NCA_DEMO``) from the paper's own
+Writes nca-weights.js next to itself (``window.NCA_DEMO``) from the paper's own
 checkpoints:
 
   organisms.random    P1 pair, K=3 parent trained with random modulator inputs
@@ -16,11 +16,14 @@ Before writing anything it checks the exported arrays against the paper's own
 model class (src.nca.GrowingNCA, one deterministic step), so the web port
 cannot silently drift from the training-time code.
 
-Usage (from anywhere, with the repo venv):
-    .venv/bin/python live_demo/export_weights.py
-    .venv/bin/python live_demo/export_weights.py --check-only
-    .venv/bin/python live_demo/export_weights.py --browser-ref /tmp/verify_ref.json
+Usage, with the paper repository's virtualenv:
+    /path/to/neuromodulation/.venv/bin/python export_weights.py
+    /path/to/neuromodulation/.venv/bin/python export_weights.py --check-only
+    /path/to/neuromodulation/.venv/bin/python export_weights.py --browser-ref verify_ref.json
         (dev only: reference states for the page's ?verify=1 GPU check)
+
+The paper repository is expected next to this one (../neuromodulation); set
+NEUROMODULATION_REPO to point somewhere else.
 
 Web layout (the personal-site demo's convention): 16 state channels with RGBA
 in channels 0-3 (alpha = 3); perception index 3*g + k with k = 0 identity,
@@ -40,15 +43,17 @@ knob, which lives in the page, not in this file.
 import argparse
 import csv
 import json
+import os
 import pickle
 import sys
 from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+HERE = Path(__file__).resolve().parent
+ROOT = Path(os.environ.get("NEUROMODULATION_REPO", HERE.parent / "neuromodulation"))   # the paper's repository
 sys.path.insert(0, str(ROOT))                      # for `from src.nca import ...`
-OUT = ROOT / "live_demo" / "nca-weights.js"
+OUT = HERE / "nca-weights.js"
 
 P1 = ROOT / "experiment_results" / "20261012_p1_p1b" / "parents"
 DEF = ROOT / "results_local" / "per_parent_20260817" / "parents"
@@ -280,7 +285,7 @@ def main() -> None:
     }
     OUT.write_text("window.NCA_DEMO = " + json.dumps(data, separators=(",", ":")) + ";\n")
     k = sum(len(v) for o in exported.values() for v in o.values() if isinstance(v, list))
-    print(f"wrote {OUT.relative_to(ROOT)}: {OUT.stat().st_size / 1024:.0f} KB, {k} weights, "
+    print(f"wrote {OUT.relative_to(HERE)}: {OUT.stat().st_size / 1024:.0f} KB, {k} weights, "
           f"tonic {[round(t, 5) for t in tonic]}")
 
 
