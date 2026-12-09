@@ -15,6 +15,7 @@
          overscroll-behavior:none; }
   #gl { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:crosshair; touch-action:none; }
   #ui { position:fixed; inset:0; pointer-events:none; }
+  #seedDot { position:absolute; left:50%; top:46%; width:12px; height:12px; margin:-6px 0 0 -6px; background:#111; }
 
   /* bottom-centre pill bar */
   .bar { position:absolute; left:50%; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%);
@@ -97,6 +98,7 @@
 <canvas id="gl" aria-label="A living lizard made of neural cellular automata. Move over it to wound it; it regenerates."></canvas>
 
 <div id="ui">
+  <div id="seedDot" aria-hidden="true"></div>
   <div id="foot">Interactive illustration: quantitative results in the paper.</div>
   <div id="dbg"></div>
   <button type="button" id="helpBtn" class="corner" aria-label="What is this?" aria-haspopup="dialog">?</button>
@@ -507,15 +509,20 @@ gl.enableVertexAttribArray(0);
 gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 gl.bindVertexArray(null);
 
-// state: three ping-pong sets of 4 float textures (source -> updated -> masked)
-const buf = [0,1,2].map(() => {
-  const s = { tex: [0,1,2,3].map(mkTex), fbo: gl.createFramebuffer() };
-  gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
-  s.tex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0+i, gl.TEXTURE_2D, t, 0));
-  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]);
-  return s;
-});
-gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+// state: three ping-pong sets of 4 float textures (source -> updated -> masked).
+// The page keeps two such worlds: `live` is the lizard on screen, `bg` grows the
+// home states in the background without ever touching it.
+function mkWorld() {
+  const w = { cur: 0, set: [0,1,2].map(() => {
+    const s = { tex: [0,1,2,3].map(mkTex), fbo: gl.createFramebuffer() };
+    gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
+    s.tex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0+i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]);
+    return s;
+  }) };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return w;
+}
 
 // weights packed into RGBA32F textures (fallback path only), dims from the model's own shape
 function packW1(w) {
@@ -596,7 +603,8 @@ window.__baked = Object.values(org).map(o => o.baked);
 const zeros = new Float32Array(WW * WH * 4);
 const seedArr = new Float32Array(WW * WH * 4);
 seedArr[(SEED[1] * WW + SEED[0]) * 4 + 3] = 1.0;      // alpha only, as utils.make_seed
-let cur = 0, frame = 0;
+const live = mkWorld(), bg = mkWorld();
+let frame = 0;                 // step counter, shared: it seeds the stochastic fire
 
 function upload(set, arrs) {
   for (let i = 0; i < 4; i++) {
@@ -604,11 +612,11 @@ function upload(set, arrs) {
     gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, arrs ? arrs[i] : zeros);
   }
 }
-function seed() { upload(buf[cur], [seedArr, zeros, zeros, zeros]); }
-function put(arrs) { upload(buf[cur], arrs); }
-function snap() {
+function seed(w = live) { upload(w.set[w.cur], [seedArr, zeros, zeros, zeros]); }
+function put(arrs, w = live) { upload(w.set[w.cur], arrs); }
+function snap(w = live) {
   const out = [0,1,2,3].map(() => new Float32Array(WW * WH * 4));
-  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, w.set[w.cur].fbo);
   for (let i = 0; i < 4; i++) {
     gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
     gl.readPixels(0, 0, WW, WH, gl.RGBA, gl.FLOAT, out[i]);
@@ -646,9 +654,10 @@ function packBlasts(t) {
 
 // One NCA step. Pass A (perception + update network) writes the updated state
 // to `mid`; pass B applies the alive mask, the dead frame and the damage into
-// `dst`. `fx` is only used by the ?verify=1 check against export_weights.py.
-function stepOrg(o, fx) {
-  const src = buf[cur], mid = buf[(cur + 1) % 3], dst = buf[(cur + 2) % 3];
+// `dst`. `fx` is only used by the ?verify=1 check and the background warm-up:
+// it pins the step to the paper dynamics with no visitor damage.
+function stepOrg(o, fx, w = live) {
+  const src = w.set[w.cur], mid = w.set[(w.cur + 1) % 3], dst = w.set[(w.cur + 2) % 3];
   gl.bindVertexArray(quadVAO);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, mid.fbo);
@@ -680,7 +689,7 @@ function stepOrg(o, fx) {
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  cur = (cur + 2) % 3;
+  w.cur = (w.cur + 2) % 3;
   frame++;
 }
 
@@ -817,6 +826,7 @@ function amputate() {
 function transplant() {
   if (S.mode === "transplant") return;
   markActivity();
+  ensureHome(D.transplant.recipient);
   S.saved = snap(); S.savedOrg = S.org;
   clearTransient();
   put(home[D.transplant.recipient]);
@@ -845,11 +855,11 @@ function aliveCount(arrs) {
   return n;
 }
 function readVital() {
-  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, live.set[live.cur].fbo);
   gl.readBuffer(gl.COLOR_ATTACHMENT0);                 // snap() may have left it on another attachment
   gl.readPixels(0, 0, WW, WH, gl.RGBA, gl.FLOAT, vitBuf);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  S.vital = aliveCount([vitBuf]) / healthy[S.org];
+  S.vital = aliveCount([vitBuf]) / (healthy[S.org] || 1);
   let sa = 0, sx = 0, sy = 0;                          // tissue centroid, world cells
   for (let i = 3; i < vitBuf.length; i += 4) {
     const a = Math.min(1, Math.max(0, vitBuf[i])); if (a <= 0) continue;
@@ -866,20 +876,36 @@ function attractBlast() {
   fireBlast((k % WW) + 0.5, ((k / WW) | 0) + 0.5, 5 + Math.random() * 3);
 }
 
-// home state per organism: grown once, synchronously, before the first frame
-const home = {};
-for (const k of Object.keys(org)) {
-  seed(); stepOrg(org[k]); performance.mark(`nca:compile-${k}`);   // the GPU backend compiles the step shader on first use
-  for (let i = 1; i < 224; i++) stepOrg(org[k]);
-  home[k] = snap();
-  healthy[k] = aliveCount(home[k]);
+// home state per organism: its settled lizard, grown from the seed. Used as the
+// transplant recipient and as each organism's "full size" for the vital sign.
+// It grows on the background world, a few steps per frame after the first frame,
+// so startup does not wait on it; whoever needs one first calls ensureHome.
+const HOME_STEPS = 224, WARM_PER_FRAME = 4;
+const home = {}, warm = { k: null, n: 0 };
+const noFx = (o) => ({ fire: o.fireRate, fireScale: o.fireScale, mouse: [0, 0], lesion: 0, blasts: noBlasts, cut: noCut });
+function growHome(k, n) {
+  if (warm.k !== k) { warm.k = k; warm.n = 0; seed(bg); }
+  for (let i = 0; i < n && warm.n < HOME_STEPS; i++, warm.n++) stepOrg(org[k], noFx(org[k]), bg);
+  if (warm.n === HOME_STEPS && !home[k]) { home[k] = snap(bg); healthy[k] = aliveCount(home[k]); }
 }
-performance.mark("nca:home");
+function ensureHome(k) { while (!home[k]) growHome(k, HOME_STEPS); }
+function warmUp() {                                  // called once per frame from the loop
+  if (reducedMotion) return;
+  const k = Object.keys(org).find((name) => !home[name]);
+  if (k) growHome(k, WARM_PER_FRAME);
+  else if (!warm.done) { warm.done = true; performance.mark("nca:home"); }
+}
+// a GPU driver compiles a step shader the first time it draws with it (50-200 ms
+// each). Pay that now, on one throwaway step in the background world, rather than
+// as a stall in the middle of the opening animation.
+seed(bg);
+for (const k of Object.keys(org)) stepOrg(org[k], noFx(org[k]), bg);
+performance.mark("nca:compiled");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (reducedMotion) { put(home.random); S.stepsSinceSeed = GROWN_STEPS + 1; } else seed();
+if (reducedMotion) { ensureHome("random"); put(home.random); S.stepsSinceSeed = GROWN_STEPS + 1; } else seed();
 
 // ---------------------------------------------------------------- loop ---
-let last = now(), acc = 0, fps = 60, vitAt = 0, stepsAcc = 0, hudAt = 0;
+let last = now(), acc = 0, fps = 60, vitAt = 0, stepsAcc = 0, hudAt = 0, booted = false;
 const dbgEl = document.getElementById("dbg");
 if (Q.debug) dbgEl.style.display = "block";
 
@@ -907,10 +933,11 @@ function update(t, dt) {
 
   let sk = 0;      // sick look: tissue lost, or (under a foreign tonic) tissue growing wild
   if (S.mode === "transplant") sk = clamp((S.vital - 1.25) / 0.9, 0, 1);
-  else if (S.stepsSinceSeed > 30) sk = clamp((0.35 - S.vital) / 0.25, 0, 1);
+  else if (S.stepsSinceSeed > GROWN_STEPS) sk = clamp((0.35 - S.vital) / 0.25, 0, 1);   // a seedling is small, not sick
   sick += (sk - sick) * Math.min(1, dt * 6);
 
   if (S.mode === "free" && S.stepsSinceSeed > GROWN_STEPS) {   // watchdogs
+    if (!healthy[S.org]) ensureHome(S.org);          // only on a slow first second
     if (S.vital < DEAD_VITAL) { if (!S.deadAt) S.deadAt = t; else if (t - S.deadAt > 1.6) reborn("Wiped out. Regrowing from a single cell."); }
     else S.deadAt = 0;
     if (S.vital > BLOB_VITAL) { if (!S.blobAt) S.blobAt = t; else if (t - S.blobAt > 4) reborn("Overgrown. Regrowing from a single cell."); }
@@ -938,7 +965,7 @@ function reborn(msg) { clearTransient(); regrow(); if (msg) toast(msg, 3200); }
 const NO_WAVE = new Float32Array(4);
 function draw(t) {
   gl.useProgram(dispP);
-  bindTex(0, buf[cur].tex[0], du.uS0);
+  bindTex(0, live.set[live.cur].tex[0], du.uS0);
   gl.uniform2f(du.uRes, canvas.width, canvas.height);
   gl.uniform2f(du.uViewOff, viewOffX, viewOffY);
   gl.uniform1f(du.uViewScale, viewScale);
@@ -962,7 +989,10 @@ function draw(t) {
 
 function loop() {
   if (!Q.tick) requestAnimationFrame(loop);
-  if (!hudAt) performance.mark("nca:first-loop");
+  if (!booted) {                                     // first frame is on its way: drop the seed placeholder
+    booted = true; performance.mark("nca:first-loop");
+    const dot = document.getElementById("seedDot"); if (dot) dot.remove();
+  }
   const t = now();
   const dt = Math.min(DT_CAP, t - last); last = t;
   if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
@@ -983,6 +1013,7 @@ function loop() {
     dbgEl.textContent = `${fps.toFixed(0)} fps · ${(stepsAcc / d).toFixed(0)} steps/s · vital ${S.vital.toFixed(2)} · ${S.org}/${S.mode} · baked ${window.__baked.join("")} · dpr ${dpr.toFixed(2)} · gl ${gl.getError()}`;
     stepsAcc = 0;
   }
+  warmUp();                                          // home states, a few background steps per frame
 }
 
 // -------------------------------------------------------------------- ui ---
@@ -1024,7 +1055,7 @@ if ("serviceWorker" in navigator) addEventListener("load", () => navigator.servi
 
 function flush() {                   // dev: block until everything submitted so far has run on the GPU
   const px = new Float32Array(4);
-  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, live.set[live.cur].fbo);
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
