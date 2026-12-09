@@ -773,7 +773,7 @@ const S = {
   org: "random", childhood: "random", mode: "free", helpOpen: false,
   stepsSinceSeed: 0, demoPending: false, demoAt: 0,
   cutUntil: 0, cutEnd: 0, cutOn: false,
-  tx: null, tx2: 0, saved: null, savedOrg: "random",
+  tx: null, tx2: 0, saved: null, savedOrg: "random", savedSteps: 0,
   vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0,
 };
 const TX_WOUND = [50, 50];                // where the challenge wound lands, in cells
@@ -827,7 +827,7 @@ function transplant() {
   if (S.mode === "transplant") return;
   markActivity();
   ensureHome(D.transplant.recipient);
-  S.saved = snap(); S.savedOrg = S.org;
+  S.saved = snap(); S.savedOrg = S.org; S.savedSteps = S.stepsSinceSeed;
   clearTransient();
   put(home[D.transplant.recipient]);
   S.org = D.transplant.recipient; S.mode = "transplant";
@@ -840,7 +840,7 @@ function endTransplant(announce) {
   if (S.mode !== "transplant") return;
   put(S.saved);
   S.org = S.savedOrg; S.mode = "free";
-  S.stepsSinceSeed = GROWN_STEPS + 1; S.deadAt = S.blobAt = 0;
+  S.stepsSinceSeed = S.savedSteps; S.deadAt = S.blobAt = 0;   // a seedling goes on growing where it left off
   S.tx2 = now();
   transplantBtn.disabled = false;
   if (announce) toast("Back to its own signals.", 2600);
@@ -978,7 +978,7 @@ function draw(t) {
   gl.uniform1f(du.uCutStr, veil);
   let wave = NO_WAVE;
   if (S.tx && t - S.tx.t0 < 1.1) { const e = t - S.tx.t0; wave = new Float32Array([S.tx.wx, S.tx.wy, e * 2600 * dpr, 1 - e / 1.1]); }
-  else if (S.tx2 && t - S.tx2 < 0.9) { const e = t - S.tx2; wave = new Float32Array([canvas.width / 2, canvas.height * 0.46, e * 2600 * dpr, 0.6 * (1 - e / 0.9)]); }
+  else if (S.tx2 && t - S.tx2 < 0.9) { const e = t - S.tx2; wave = new Float32Array([canvas.width / 2, canvas.height * viewAnchor, e * 2600 * dpr, 0.6 * (1 - e / 0.9)]); }
   gl.uniform4fv(du.uWave, wave);
   gl.uniform1f(du.uTonic, tonic);
   gl.uniform1f(du.uSick, sick);
