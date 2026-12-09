@@ -177,7 +177,7 @@ const TX_HZ         = 120;     // a transplant runs the clock faster: more drama
 const MAX_STEPS     = Q.maxsteps ? parseInt(Q.maxsteps) : 8;   // steps one frame may run after a stall
 const DT_CAP        = Q.dtcap ? parseFloat(Q.dtcap) : 0.1;      // seconds of wall time one frame may make up
 const GROWN_STEPS   = 170;     // seed -> lizard; from here on the organism counts as grown
-const FRAGILE_HEAL  = 0.0015;  // ILLUSTRATION: regrowth strength of the "no channels" organism once grown (1 = paper dynamics)
+const FRAGILE_HEAL  = 0.0006;  // ILLUSTRATION: regrowth strength of the "no channels" organism once grown (1 = paper dynamics)
 const BLAST_R       = Q.blast ? parseFloat(Q.blast) : 7;      // click / tap blast radius, in cells
                            // 7 cells with a 0.1 s hold was chosen from outcome trials: the lizard heals
                            // fully 12/12 after one blast, two blasts, a trench, or a touch drag. The first
