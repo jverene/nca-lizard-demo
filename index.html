@@ -1006,7 +1006,7 @@ function loop() {
   if (t - vitAt > 0.2) { vitAt = t; readVital(); }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   gl.viewport(0, 0, canvas.width, canvas.height);
-  draw(t);
+  if (!skipping) draw(t);
 
   if (Q.debug && t - hudAt > 0.5) {
     const d = t - hudAt; hudAt = t;
@@ -1104,8 +1104,11 @@ async function runVerify() {
 }
 // ?tick=1 (dev): setTimeout-driven loop, immune to rAF throttling in hidden panes
 // ?manual=1 (dev): no loop at all; drive __demo.advance(seconds) from a test script
+let skipping = false;                                // scripted advance: simulate first, draw once at the end
 function advance(sec, dt = 1 / SIM_HZ) {        // exactly what a 60 Hz display would run
+  skipping = true;
   for (let e = 0; e < sec - 1e-9; e += dt) { vClock += dt; loop(); }
+  skipping = false; draw(now());
 }
 function startLoop() {
   if (Q.manual) return;
