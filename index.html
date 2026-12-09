@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f7f4">
+<title>Living NCA lizard: a demo from the paper</title>
+<style>
+  :root { --bg:#f7f7f4; --ink:#1a1a1e; --dim:#8f8f8a; --accent:#1c7a5e; --pill:#ffffff;
+          --mono:"SF Mono", ui-monospace, Menlo, Consolas, monospace; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { height:100%; background:var(--bg); overflow:hidden; }
+  body { font-family:var(--mono); color:var(--ink); -webkit-font-smoothing:antialiased;
+         -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none;
+         overscroll-behavior:none; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:crosshair; touch-action:none; }
+  #ui { position:fixed; inset:0; pointer-events:none; }
+
+  /* bottom-centre pill bar */
+  .bar { position:absolute; left:50%; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%);
+         display:flex; align-items:center; gap:10px; pointer-events:auto; }
+  .row { display:flex; align-items:center; gap:10px; }
+  .pill, .seg { height:56px; background:var(--pill); border-radius:999px; border:1px solid rgba(26,26,30,.07);
+         box-shadow:0 1px 2px rgba(26,26,30,.06), 0 10px 30px rgba(26,26,30,.12); }
+  .pill { display:flex; align-items:center; gap:9px; padding:0 20px; color:var(--ink);
+         font:600 15px/1 var(--mono); letter-spacing:-.01em; white-space:nowrap; cursor:pointer;
+         transition:transform .16s ease, box-shadow .16s ease, opacity .2s; }
+  .pill:hover { transform:translateY(-1px); box-shadow:0 2px 4px rgba(26,26,30,.06), 0 14px 34px rgba(26,26,30,.16); }
+  .pill:active { transform:translateY(1px) scale(.98); }
+  .pill[disabled] { opacity:.5; cursor:default; transform:none; }
+  .pill.icon { width:56px; padding:0; justify-content:center; }
+  .seg { position:relative; display:flex; padding:4px; }
+  .seg .thumb { position:absolute; top:4px; bottom:4px; left:4px; width:calc(50% - 4px); border-radius:999px;
+         background:var(--ink); transition:transform .3s cubic-bezier(.2,.8,.2,1); }
+  .seg[data-state="random"] .thumb { transform:translateX(100%); }
+  .seg button { position:relative; flex:1 1 0; display:flex; align-items:center; justify-content:center; gap:8px;
+         height:46px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:var(--dim);
+         font:600 15px/1 var(--mono); white-space:nowrap; cursor:pointer; transition:color .25s; }
+  .seg button[aria-pressed="true"] { color:var(--bg); }
+  .pill:focus-visible, .seg button:focus-visible, .corner:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .pill svg, .seg svg { flex:none; }
+
+  /* corners */
+  .corner { position:absolute; top:calc(14px + env(safe-area-inset-top, 0px)); right:14px; width:38px; height:38px;
+         border-radius:50%; background:var(--pill); border:1px solid rgba(26,26,30,.07); color:var(--dim);
+         font:600 16px/1 var(--mono); box-shadow:0 1px 2px rgba(26,26,30,.06), 0 6px 18px rgba(26,26,30,.10);
+         cursor:pointer; pointer-events:auto; transition:color .2s, transform .16s; }
+  .corner:hover { color:var(--ink); transform:scale(1.06); }
+  #foot { position:absolute; left:16px; top:calc(18px + env(safe-area-inset-top, 0px)); font:400 10px/1.6 var(--mono);
+         letter-spacing:.04em; color:var(--dim); max-width:min(52vw, 420px); }
+  #dbg { position:absolute; left:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); font:400 10px/1.7 var(--mono);
+         color:var(--dim); white-space:pre; display:none; }
+
+  /* one-line messages */
+  #toast { position:absolute; left:50%; bottom:calc(92px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 10px);
+         max-width:min(92vw, 640px); padding:11px 18px; border-radius:14px; background:rgba(26,26,30,.93); color:#f4f4ef;
+         font:500 14px/1.45 var(--mono); text-align:center; opacity:0; transition:opacity .25s ease, transform .25s ease; }
+  #toast.show { opacity:1; transform:translate(-50%, 0); }
+
+  /* "?" card */
+  .help { position:absolute; inset:0; display:grid; place-items:center; padding:20px; background:rgba(247,247,244,.72);
+         -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); pointer-events:auto; opacity:0; transition:opacity .2s; }
+  .help[hidden] { display:none; }
+  .help.show { opacity:1; }
+  .card { width:min(440px, 100%); background:var(--pill); border-radius:22px; padding:26px 26px 22px; position:relative;
+         box-shadow:0 24px 70px rgba(26,26,30,.22); transform:translateY(8px); transition:transform .25s; max-height:calc(100vh - 40px); overflow:auto; }
+  .help.show .card { transform:none; }
+  .card h2 { font:600 17px/1.3 var(--mono); margin-bottom:12px; }
+  .card p { font:400 13.5px/1.6 var(--mono); color:#3a3a40; margin-bottom:10px; }
+  .card .note { font-size:11px; color:var(--dim); margin:14px 0 0; }
+  .card .x { position:absolute; top:14px; right:14px; width:32px; height:32px; border-radius:50%; border:0; background:#eeece6;
+         color:var(--ink); font:600 16px/1 var(--mono); cursor:pointer; }
+  .qr { display:flex; align-items:center; gap:14px; margin-top:16px; padding-top:16px; border-top:1px solid rgba(26,26,30,.08); }
+  .qrBox { width:84px; height:84px; border-radius:10px; border:1.5px dashed #c4c2ba; display:grid; place-items:center;
+         font:500 11px/1.3 var(--mono); color:var(--dim); text-align:center; flex:none; overflow:hidden; }
+  .qrBox img { width:100%; height:100%; object-fit:contain; }
+  .qr a { font:600 13px/1.4 var(--mono); color:var(--accent); text-decoration:none; border-bottom:1.5px solid currentColor; }
+
+  #fallback { position:absolute; inset:0; display:none; place-items:center; text-align:center; font-size:13px;
+         color:var(--dim); padding:2rem; line-height:2; pointer-events:auto; }
+
+  @media (max-width: 760px) {
+    .bar { flex-direction:column; gap:8px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); }
+    .pill { height:50px; padding:0 16px; font-size:14px; }
+    .pill.icon { width:50px; }
+    .seg { height:50px; }
+    .seg button { height:42px; font-size:14px; padding:0 12px; }
+    #toast { bottom:calc(134px + env(safe-area-inset-bottom, 0px)); font-size:13px; }
+    #foot { max-width:62vw; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .seg .thumb, .pill, .card, #toast { transition:none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gl" aria-label="A living lizard made of neural cellular automata. Move over it to wound it; it regenerates."></canvas>
+
+<div id="ui">
+  <div id="foot">Interactive illustration: quantitative results in the paper.</div>
+  <div id="dbg"></div>
+  <button type="button" id="helpBtn" class="corner" aria-label="What is this?" aria-haspopup="dialog">?</button>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <div class="bar">
+    <div class="seg" id="childhood" role="group" aria-label="Weird childhood" data-state="random">
+      <span class="thumb" aria-hidden="true"></span>
+      <button type="button" data-child="none" aria-pressed="false">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.6 7.6a4.8 4.8 0 0 0 0 6.8M13.4 7.6a4.8 4.8 0 0 1 0 6.8"/>
+          <path d="M3.9 4.9a8.8 8.8 0 0 0 0 10.2M16.1 4.9a8.8 8.8 0 0 1 0 10.2"/>
+          <path d="M3.5 16.5 16.5 3.5"/>
+        </svg>No channels</button>
+      <button type="button" data-child="random" aria-pressed="true">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.6 7.6a4.8 4.8 0 0 0 0 6.8M13.4 7.6a4.8 4.8 0 0 1 0 6.8"/>
+          <path d="M3.9 4.9a8.8 8.8 0 0 0 0 10.2M16.1 4.9a8.8 8.8 0 0 1 0 10.2"/>
+          <circle cx="10" cy="11" r="1.5" fill="currentColor" stroke="none"/>
+        </svg>Random channels</button>
+    </div>
+    <div class="row">
+      <button type="button" id="transplantBtn" class="pill">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="5" cy="11.5" r="2.7"/><circle cx="15" cy="11.5" r="2.7"/>
+          <path d="M7.4 5.6h6.2M11.4 3.2l2.4 2.4-2.4 2.4"/>
+        </svg>Transplant sibling controller</button>
+      <button type="button" id="resetBtn" class="pill icon" aria-label="Reset (R)" title="Reset (R)">
+        <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M16.2 10a6.2 6.2 0 1 1-1.9-4.45"/><path d="M16.6 3.4v3.8h-3.8"/>
+        </svg></button>
+    </div>
+  </div>
+
+  <div id="help" class="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="card">
+      <button type="button" class="x" id="helpClose" aria-label="Close">&#10005;</button>
+      <h2 id="helpTitle">What is this?</h2>
+      <p>This lizard is a real neural cellular automaton from the paper: it grew from a single cell, and every cell runs the same small trained network using only its neighbours.</p>
+      <p>Networks that grew up with global signal channels, even random ones, regenerate better after damage than siblings trained without them, so robustness comes from development, not from a controller. The demo exaggerates that gap so you can see it.</p>
+      <p>But each animal's signals are its own: a sibling's tonic constant, injected here, can send its tissue growing out of control.</p>
+      <p class="note">Interactive illustration: quantitative results in the paper.</p>
+      <div class="qr">
+        <div class="qrBox" id="qrBox">QR<br>paper</div>
+        <a id="paperLink" hidden target="_blank" rel="noopener">Read the paper</a>
+      </div>
+    </div>
+  </div>
+
+  <div id="fallback">this page is a living neural cellular automaton and needs WebGL2 with float textures.<br>your browser declined, so the lizard cannot live here.</div>
+</div>
+
+<script>
+window.__err = null;
+addEventListener("error", (e) => {
+  window.__err = (e.message || String(e)) + " @" + (e.lineno || "?");
+  const f = document.getElementById("fallback");
+  f.style.display = "grid";
+  f.textContent = "error: " + window.__err;
+});
+</script>
+<script src="nca-weights.js"></script>
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- config ---
+const WW = 96, WH = 96;        // the paper's canvas: a 40x40 lizard zero-padded to 96x96
+const PAD = 2;                 // cleared frame, so the torus behaves like the paper's zero padding
+const SEED = [48, 48];         // one alive cell at the canvas centre (src/nca.seed_state)
+const D = window.NCA_DEMO;     // real paper networks, written by export_weights.py
+const Q = Object.fromEntries(new URLSearchParams(location.search));   // debug toggles
+performance.mark("nca:script");                        // startup timeline: performance.getEntriesByType("mark")
+
+const SIM_HZ        = 60;      // NCA steps per second (time based, so 120 Hz screens run at the same speed)
+const TX_HZ         = 120;     // a transplant runs the clock faster: more drama per second
+const MAX_STEPS     = Q.maxsteps ? parseInt(Q.maxsteps) : 8;   // steps one frame may run after a stall
+const DT_CAP        = Q.dtcap ? parseFloat(Q.dtcap) : 0.1;      // seconds of wall time one frame may make up
+const GROWN_STEPS   = 170;     // seed -> lizard; from here on the organism counts as grown
+const FRAGILE_HEAL  = 0.006;   // ILLUSTRATION: regrowth strength of the "no channels" organism once grown (1 = paper dynamics)
+const BLAST_R       = 9;       // click / tap blast radius, in cells
+const BLAST_HOLD    = 0.45;    // seconds a blast keeps its core clear before healing may start
+const BLAST_RING    = 1.3;     // seconds the blast ring animation lives
+const DEMO_DELAY    = 0.6;     // seconds after regrowth before the childhood demo amputates
+const CUT_HOLD      = 0.35;    // seconds the amputation stays carved
+const TX_WOUND_AT   = 0.9;     // seconds after injection when the challenge wound lands
+const TX_END        = 4.3;     // seconds after injection when the transplant sequence ends
+const ATTRACT_IDLE  = 14;      // seconds of stillness before the lizard starts wounding itself
+const ATTRACT_EVERY = 7;       // seconds between attract blasts
+const IDLE_RESET    = 90;      // seconds of stillness before the clean-state reset
+const DEAD_VITAL    = 0.12;    // below this fraction of its healthy tissue an organism counts as dead
+const BLOB_VITAL    = 1.9;     // above this fraction it has overgrown into junk
+const FIT_CELLS     = 54;      // the 40-cell lizard plus margin, fitted to the short side of the window
+const FIT_CELLS_PORTRAIT = 46; // phones held upright: the width is the limit, so come in a little closer
+const FIT_CELLS_SHORT  = 60;   // phones on their side: height is scarce and the pill bar needs its strip
+const PAPER_URL     = "";      // <- paste the paper link here
+const QR_SRC        = "";      // <- paste a QR image path or data URL here
+
+if (!D) throw new Error("nca-weights.js did not load (window.NCA_DEMO missing)");
+
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", {
+  antialias:false, alpha:false, depth:false, stencil:false,
+  powerPreference:"low-power",   // integrated GPU on dual-GPU laptops
+  desynchronized:true,           // cheaper compositor path where supported
+});
+if (!gl || !gl.getExtension("EXT_color_buffer_float")) {
+  document.getElementById("fallback").style.display = "grid";
+  throw new Error("WebGL2 + EXT_color_buffer_float required");
+}
+const FMT = gl.RGBA32F;         // the paper's networks were trained in float32
+
+// ------------------------------------------------------------- helpers ---
+function sh(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function prog(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const U = (p, n) => gl.getUniformLocation(p, n);
+
+const VS = `#version 300 es
+layout(location=0) in vec2 aPos;
+void main(){ gl_Position = vec4(aPos,0.,1.); }`;
+
+// ------------------------------------------------------------- NCA step ---
+// Pass A of the step, same structure as the personal-site demo's shader:
+// identity+Sobel perception of all 16 channels, 1x1-conv MLP (48 -> 128 relu
+// -> 16), per-cell stochastic fire. Weights are baked const float arrays
+// (texture lookup kept as a compile fallback). What the paper's networks need
+// on top of the site's lizard:
+//  - uMod: K global modulator scalars appended to every cell's perception
+//  - uFireScale: CAX's cell dropout scales a firing cell's update by 1/(1-rate)
+//  - the alive mask needs the NEW state of the neighbours, hence pass B
+function constArr(name, a) {
+  return `const float ${name}[${a.length}] = float[${a.length}](` + a.map(v => v.toFixed(6)).join(",") + `);\n`;
+}
+function makeStepFS(baked, w) {
+  if (w.channels !== 16) throw new Error(`channels ${w.channels} unsupported: state is 4 MRT textures = 16 channels max`);
+  const MOD = w.mod | 0, IN = 3 * w.channels + MOD, HID = w.hidden;
+  const macrosBaked = `
+#define W1V(j,i) CW1[(j)*${IN}+(i)]
+#define B1V(j) CB1[j]
+#define W2V(c,j) CW2[(c)*${HID}+(j)]
+#define B2V(c) CB2[c]
+`;
+  const w1rows = [];                               // [hidden][48 + K]: perception weights, then modulator weights
+  for (let j = 0; j < HID; j++) w1rows.push(...w.w1.slice(j * 48, j * 48 + 48), ...w.wm.slice(j * MOD, j * MOD + MOD));
+  const bakedSrc = constArr("CW1", w1rows) + constArr("CB1", w.b1) +
+                   constArr("CW2", w.w2) + constArr("CB2", w.b2) + macrosBaked;
+  const texSrc = `uniform sampler2D uW1;
+uniform sampler2D uW2;
+#define W1V(j,i) texelFetch(uW1, ivec2((i)>>2, j), 0)[(i)&3]
+#define B1V(j) texelFetch(uW1, ivec2(${(IN + 3) >> 2}, j), 0).x
+#define W2V(c,j) texelFetch(uW2, ivec2((j)>>2, c), 0)[(j)&3]
+#define B2V(c) texelFetch(uW2, ivec2(${(HID + 3) >> 2}, c), 0).x
+`;
+  const modAdd = MOD === 3 ? `acc += W1V(j,48)*uMod.x + W1V(j,49)*uMod.y + W1V(j,50)*uMod.z;`
+              : MOD === 0 ? `` : `for(int k=0;k<${MOD};k++) acc += W1V(j,48+k) * uMod[k];`;
+  return `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uS0,uS1,uS2,uS3;
+${baked ? bakedSrc : texSrc}
+uniform vec2  uWorld;
+uniform float uFrame;
+uniform float uFire;
+uniform float uFireScale;
+uniform float uHeal;     // illustrative regeneration strength for empty cells (1 = paper dynamics)
+uniform vec3  uMod;      // modulator level, the same in every cell (K=3 organisms only)
+layout(location=0) out vec4 o0;
+layout(location=1) out vec4 o1;
+layout(location=2) out vec4 o2;
+layout(location=3) out vec4 o3;
+float hash(vec2 p, float s){
+  vec3 q = fract(vec3(p.xyx)*0.1031 + s);
+  q += dot(q, q.yzx+33.33);
+  return fract((q.x+q.y)*q.z);
+}
+void main(){
+  ivec2 gc = ivec2(gl_FragCoord.xy);
+  vec2  cf = vec2(gc)+0.5;
+
+  // perception: 3x3 toroidal neighbourhood of all 16 channels
+  vec4 n0[9]; vec4 n1[9]; vec4 n2[9]; vec4 n3[9];
+  int k=0;
+  for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+    ivec2 c = (gc+ivec2(dx,dy)+ivec2(uWorld)) % ivec2(uWorld);
+    n0[k]=texelFetch(uS0,c,0); n1[k]=texelFetch(uS1,c,0);
+    n2[k]=texelFetch(uS2,c,0); n3[k]=texelFetch(uS3,c,0);
+    k++;
+  }
+  vec4 idv[4]; vec4 sxv[4]; vec4 syv[4];
+  for(int t=0;t<4;t++){
+    vec4 id=vec4(0.), sx=vec4(0.), sy=vec4(0.);
+    for(int i=0;i<9;i++){
+      int dx=i%3-1, dy=i/3-1;
+      float wx = float(dx)*(dy==0?2.:1.)/8.;
+      float wy = float(dy)*(dx==0?2.:1.)/8.;
+      vec4 s = t==0?n0[i] : t==1?n1[i] : t==2?n2[i] : n3[i];
+      sx += wx*s; sy += wy*s;
+      if(i==4) id = s;
+    }
+    idv[t]=id; sxv[t]=sx; syv[t]=sy;
+  }
+  float p[48];
+  for(int t=0;t<4;t++){
+    int b=12*t;
+    p[b+0]=idv[t].x;  p[b+1]=sxv[t].x;  p[b+2]=syv[t].x;
+    p[b+3]=idv[t].y;  p[b+4]=sxv[t].y;  p[b+5]=syv[t].y;
+    p[b+6]=idv[t].z;  p[b+7]=sxv[t].z;  p[b+8]=syv[t].z;
+    p[b+9]=idv[t].w;  p[b+10]=sxv[t].w; p[b+11]=syv[t].w;
+  }
+
+  // update MLP
+  float h[${HID}];
+  for(int j=0;j<${HID};j++){
+    float acc = B1V(j);
+    for(int i=0;i<48;i++) acc += W1V(j,i) * p[i];
+    ${modAdd}
+    h[j] = max(acc, 0.);
+  }
+  float dx16[${w.channels}];
+  for(int c=0;c<${w.channels};c++){
+    float acc = B2V(c);
+    for(int j2=0;j2<${HID};j2++) acc += W2V(c,j2) * h[j2];
+    dx16[c] = acc;
+  }
+
+  // NB: the seed must be non-integer per step, fract(x + int) == fract(x),
+  // an integer frame counter would freeze the same fire mask forever
+  float fire = step(hash(cf, uFrame * 0.317 + 0.71), uFire);
+  // ILLUSTRATION knob: an empty cell that is about to be filled regrows at
+  // strength uHeal. uHeal = 1 is the untouched paper dynamics.
+  float vigor = mix(uHeal, 1.0, step(0.1, n0[4].a));
+  float g = uFireScale * fire * vigor;
+  vec4 s0=n0[4], s1=n1[4], s2=n2[4], s3=n3[4];
+  s0 += g*vec4(dx16[0],dx16[1],dx16[2],dx16[3]);
+  s1 += g*vec4(dx16[4],dx16[5],dx16[6],dx16[7]);
+  s2 += g*vec4(dx16[8],dx16[9],dx16[10],dx16[11]);
+  s3 += g*vec4(dx16[12],dx16[13],dx16[14],dx16[15]);
+  o0=s0; o1=s1; o2=s2; o3=s3;
+}`;
+}
+
+// Pass B: alive mask exactly as CAX applies it (a cell survives when its 3x3
+// neighbourhood had living cells before the step AND has them after), then
+// the cleared frame, then the visitor's damage.
+const NB = 6;
+const MASK_FS = `#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D uA0;                  // alpha before the step
+uniform sampler2D uM0,uM1,uM2,uM3;      // updated state, not yet masked
+uniform vec2  uWorld;
+uniform float uPad;
+uniform vec2  uMouse;                   // cursor, world cells, y down
+uniform float uLesion;                  // cursor wound radius, 0 = inactive
+uniform vec4  uBlast[${NB}];            // x, y (world, y down), radius, active
+uniform vec4  uCut;                     // x0, y0, x1, y1: an amputated rectangle
+layout(location=0) out vec4 o0;
+layout(location=1) out vec4 o1;
+layout(location=2) out vec4 o2;
+layout(location=3) out vec4 o3;
+vec2 tdist(vec2 a, vec2 b){ vec2 d=abs(a-b); return min(d, uWorld-d); }
+void main(){
+  ivec2 gc = ivec2(gl_FragCoord.xy);
+  float pre=0., post=0.;
+  for(int dy=-1;dy<=1;dy++) for(int dx=-1;dx<=1;dx++){
+    ivec2 c = (gc+ivec2(dx,dy)+ivec2(uWorld)) % ivec2(uWorld);
+    pre  = max(pre,  texelFetch(uA0,c,0).a);
+    post = max(post, texelFetch(uM0,c,0).a);
+  }
+  float keep = (pre>0.1 && post>0.1) ? 1. : 0.;
+  if(float(min(gc.x, gc.y)) < uPad || float(min(int(uWorld.x)-1-gc.x, int(uWorld.y)-1-gc.y)) < uPad) keep = 0.;
+
+  vec2 wd = vec2(float(gc.x)+0.5, float(gc.y)+0.5);                // world cells, y down
+  if(uLesion>0.){
+    float cut = 1.-smoothstep(uLesion-1.6, uLesion+0.6, length(tdist(wd,uMouse)));
+    keep *= 1.-cut;
+  }
+  for(int i=0;i<${NB};i++){
+    if(uBlast[i].w>0.){
+      float core = 1.-smoothstep(uBlast[i].z-1.5, uBlast[i].z, length(tdist(wd,uBlast[i].xy)));
+      keep *= 1.-core;
+    }
+  }
+  if(uCut.z>uCut.x){
+    // hard edges on purpose: a soft edge leaves a strip of half-alive cells that regrows into a second animal
+    float fx = step(uCut.x, wd.x) * (1.-step(uCut.z, wd.x));
+    float fy = step(uCut.y, wd.y) * (1.-step(uCut.w, wd.y));
+    keep *= 1.-fx*fy;
+  }
+  o0 = texelFetch(uM0,gc,0)*keep;
+  o1 = texelFetch(uM1,gc,0)*keep;
+  o2 = texelFetch(uM2,gc,0)*keep;
+  o3 = texelFetch(uM3,gc,0)*keep;
+}`;
+
+// ------------------------------------------------------------- display ---
+// World coords are x right, y down, origin at the top-left cell, and a cell's world row IS its
+// texture row (the display samples with v = (row + 0.5) / height), so nothing ever flips.
+const DISP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uS0;
+uniform vec2  uWorld;
+uniform vec2  uRes;
+uniform vec2  uViewOff;     // world origin, device px
+uniform float uViewScale;   // device px per cell
+uniform vec2  uMouse;
+uniform float uLesion;
+uniform float uBrush;       // brush ring radius, 0 = hidden
+uniform vec4  uBlast[${NB}];            // x, y, radius, age (0 = no ring)
+uniform vec4  uCut;
+uniform float uCutStr;
+uniform vec4  uWave;        // tonic wave: x, y (device px), radius, strength
+uniform float uTonic;       // a sibling's tonic is present
+uniform float uSick;        // the organism is in bad shape
+uniform float uGridOn;
+out vec4 outC;
+vec2 tdist(vec2 a, vec2 b){ vec2 d=abs(a-b); return min(d,uWorld-d); }
+vec4 cellAt(vec2 w){
+  vec2 wc = floor(w);
+  if(wc.x<0. || wc.y<0. || wc.x>=uWorld.x || wc.y>=uWorld.y) return vec4(0.);
+  return texture(uS0, (wc+0.5)/uWorld);
+}
+void main(){
+  vec2 px = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);   // device px, y down
+  vec2 wx = (px - uViewOff)/uViewScale;                      // world cells
+  vec2 wc = floor(wx);
+  bool inside = wc.x>=0. && wc.y>=0. && wc.x<uWorld.x && wc.y<uWorld.y;
+
+  // paper-white field with a soft radial lift
+  float rr = length(px/uRes - vec2(0.5));
+  vec3 col = mix(vec3(0.972,0.970,0.960), vec3(0.925,0.923,0.915), smoothstep(0.15,0.95,rr));
+  col = mix(col, col*vec3(0.88,0.85,0.96), uSick);        // sick: the paper cools and dims
+
+  // the transplant arrives as a wave across the paper
+  if(uWave.w>0.){
+    float d = length(px - uWave.xy);
+    col = mix(col, vec3(0.40,0.27,0.64), uWave.w*0.20*exp(-abs(d-uWave.z)*0.010));
+  }
+
+  // organism, premultiplied, over the paper
+  vec4 lz = inside ? texture(uS0, (wc+0.5)/uWorld) : vec4(0.);
+  float sh = min(cellAt(wx - vec2(0.45,0.75)).a,1.)*0.075
+           + min(cellAt(wx - vec2(0.80,1.30)).a,1.)*0.060
+           + min(cellAt(wx - vec2(1.15,1.85)).a,1.)*0.045;
+  col *= 1. - sh;                                            // soft drop shadow
+  float a = clamp(lz.a, 0., 1.);
+  vec3 org = lz.a > 1e-4 ? lz.rgb/lz.a : vec3(0.);
+  org = mix(org, vec3(dot(org, vec3(0.299,0.587,0.114)))*vec3(1.02,0.97,0.92), 0.6*uSick);
+  org = mix(org, org*vec3(0.78,0.60,1.12) + vec3(0.08,0.02,0.14), 0.65*uTonic);
+  col = col*(1.-a) + org*a;
+
+  // light grid aligned to cell boundaries, continuing beyond the world so a
+  // panning view never reveals the world's edge
+  vec2 g = abs(fract(wx)-0.5);
+  float lineMask = smoothstep(0.5-0.24, 0.5, max(g.x,g.y));
+  col = mix(col, col*0.92 + vec3(0.002), lineMask * (0.55 + 0.35*(1.-a)) * uGridOn);
+
+  vec3 teal = vec3(0.09,0.42,0.33);
+  for(int i=0;i<${NB};i++){
+    if(uBlast[i].w>0.){
+      float d = length(tdist(wx,uBlast[i].xy));
+      float glow = exp(-abs(d-uBlast[i].w*75.)*0.7) * exp(-uBlast[i].w*2.0);
+      col = mix(col, teal, glow*0.5);
+    }
+  }
+  if(uCutStr>0.){
+    float fx = step(uCut.x, wx.x)*(1.-step(uCut.z, wx.x));
+    float fy = step(uCut.y, wx.y)*(1.-step(uCut.w, wx.y));
+    col = mix(col, teal, fx*fy*0.30*uCutStr);
+  }
+  if(uLesion>0.){
+    col = mix(col, vec3(0.78,0.84,0.82), exp(-length(tdist(wx,uMouse))*0.5)*0.5);
+  }
+  if(uBrush>0.){
+    col = mix(col, teal, exp(-abs(length(tdist(wx,uMouse))-uBrush)*1.4)*0.5);
+  }
+  outC = vec4(col, 1.);
+}`;
+
+// --------------------------------------------------------------- setup ---
+function mkTex() {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, null);
+  return t;
+}
+const quadVAO = gl.createVertexArray();
+gl.bindVertexArray(quadVAO);
+const vb = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, vb);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+gl.bindVertexArray(null);
+
+// state: three ping-pong sets of 4 float textures (source -> updated -> masked)
+const buf = [0,1,2].map(() => {
+  const s = { tex: [0,1,2,3].map(mkTex), fbo: gl.createFramebuffer() };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
+  s.tex.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0+i, gl.TEXTURE_2D, t, 0));
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2, gl.COLOR_ATTACHMENT3]);
+  return s;
+});
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+// weights packed into RGBA32F textures (fallback path only), dims from the model's own shape
+function packW1(w) {
+  const IN = 48 + (w.mod | 0), cols = (IN + 3) >> 2, MOD = w.mod | 0;
+  const a = new Float32Array((cols + 1) * w.hidden * 4);
+  for (let j = 0; j < w.hidden; j++) {
+    for (let i = 0; i < IN; i++) a[(j*(cols+1)+(i>>2))*4+(i&3)] = i < 48 ? w.w1[j*48+i] : w.wm[j*MOD+(i-48)];
+    a[(j*(cols+1)+cols)*4] = w.b1[j];
+  }
+  return [a, cols + 1, w.hidden];
+}
+function packW2(w) {
+  const cols = (w.hidden + 3) >> 2;
+  const a = new Float32Array((cols + 1) * w.channels * 4);
+  for (let c = 0; c < w.channels; c++) {
+    for (let q = 0; q < cols; q++)
+      for (let k = 0; k < 4; k++) a[(c*(cols+1)+q)*4+k] = w.w2[c*w.hidden + q*4 + k];
+    a[(c*(cols+1)+cols)*4] = w.b2[c];
+  }
+  return [a, cols + 1, w.channels];
+}
+function mkWeightTex([data, w, h]) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data);
+  return t;
+}
+
+function buildStep(w) {
+  const s = { baked: !Q.tex, u: {}, texW1: null, texW2: null, p: null };
+  try {
+    s.p = prog(VS, makeStepFS(s.baked, w));
+  } catch (e) {
+    s.baked = false;
+    s.p = prog(VS, makeStepFS(false, w));
+  }
+  for (const n of ["uS0","uS1","uS2","uS3","uW1","uW2","uWorld","uFrame","uFire","uFireScale","uHeal","uMod"])
+    s.u[n] = U(s.p, n);
+  gl.useProgram(s.p);
+  for (let i = 0; i < 4; i++) gl.uniform1i(s.u["uS"+i], i);
+  if (!s.baked) {
+    gl.uniform1i(s.u.uW1, 4); gl.uniform1i(s.u.uW2, 5);
+    s.texW1 = mkWeightTex(packW1(w)); s.texW2 = mkWeightTex(packW2(w));
+  }
+  gl.uniform2f(s.u.uWorld, WW, WH);
+  gl.uniform1f(s.u.uFire, Q.fire ? parseFloat(Q.fire) : w.fireRate);
+  gl.uniform1f(s.u.uFireScale, w.fireScale);
+  return s;
+}
+const org = {};
+for (const k of Object.keys(D.organisms)) {
+  org[k] = Object.assign(buildStep(D.organisms[k]), D.organisms[k], { name: k });
+  performance.mark(`nca:link-${k}`);
+}
+
+const maskP = prog(VS, MASK_FS);
+const mu = {};
+for (const n of ["uA0","uM0","uM1","uM2","uM3","uWorld","uPad","uMouse","uLesion","uBlast","uCut"]) mu[n] = U(maskP, n);
+gl.useProgram(maskP);
+for (let i = 0; i < 5; i++) gl.uniform1i(U(maskP, ["uA0","uM0","uM1","uM2","uM3"][i]), i);
+gl.uniform2f(mu.uWorld, WW, WH);
+gl.uniform1f(mu.uPad, PAD);
+
+const dispP = prog(VS, DISP_FS);
+const du = {};
+for (const n of ["uS0","uWorld","uRes","uViewOff","uViewScale","uMouse","uLesion","uBrush","uBlast","uCut","uCutStr",
+                 "uWave","uTonic","uSick","uGridOn"]) du[n] = U(dispP, n);
+gl.useProgram(dispP);
+gl.uniform1i(du.uS0, 0);
+gl.uniform2f(du.uWorld, WW, WH);
+gl.useProgram(null);
+performance.mark("nca:linked");
+window.__baked = Object.values(org).map(o => o.baked);
+
+// ---------------------------------------------------------------- state ---
+const zeros = new Float32Array(WW * WH * 4);
+const seedArr = new Float32Array(WW * WH * 4);
+seedArr[(SEED[1] * WW + SEED[0]) * 4 + 3] = 1.0;      // alpha only, as utils.make_seed
+let cur = 0, frame = 0;
+
+function upload(set, arrs) {
+  for (let i = 0; i < 4; i++) {
+    gl.bindTexture(gl.TEXTURE_2D, set.tex[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, arrs ? arrs[i] : zeros);
+  }
+}
+function seed() { upload(buf[cur], [seedArr, zeros, zeros, zeros]); }
+function put(arrs) { upload(buf[cur], arrs); }
+function snap() {
+  const out = [0,1,2,3].map(() => new Float32Array(WW * WH * 4));
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  for (let i = 0; i < 4; i++) {
+    gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+    gl.readPixels(0, 0, WW, WH, gl.RGBA, gl.FLOAT, out[i]);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return out;
+}
+function bindTex(unit, tex, loc) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(loc, unit);
+}
+
+const NB4 = NB * 4;
+const blastMask = new Float32Array(NB4);            // (x, y, radius, active) for the mask pass
+const blastDisp = new Float32Array(NB4);            // (x, y, radius, age) for the ring animation
+const blasts = Array.from({ length: NB }, () => ({ x: 0, y: 0, r: 0, t0: -1e9 }));
+const cutU = new Float32Array(4);                   // x0, y0, x1, y1 of an amputated rectangle
+const noBlasts = new Float32Array(NB4), noCut = new Float32Array(4);
+let heal = 1, mod = [0, 0, 0], tonic = 0, sick = 0, lesion = 0, gridOn = 1;
+let vClock = 0;                                        // ?manual=1 (dev): scripted clock
+const now = () => (Q.manual ? vClock : performance.now() / 1000);
+
+function fireBlast(wx, wy, r) {
+  const b = blasts.reduce((a, c) => c.t0 < a.t0 ? c : a);   // reuse the oldest slot
+  b.x = wx; b.y = wy; b.r = r; b.t0 = now();
+}
+function packBlasts(t) {
+  for (let i = 0; i < NB; i++) {
+    const b = blasts[i], age = t - b.t0;
+    blastMask.set([b.x, b.y, b.r, age < BLAST_HOLD ? 1 : 0], i * 4);
+    blastDisp.set([b.x, b.y, b.r, age >= 0 && age < BLAST_RING ? age : 0], i * 4);
+  }
+}
+
+// One NCA step. Pass A (perception + update network) writes the updated state
+// to `mid`; pass B applies the alive mask, the dead frame and the damage into
+// `dst`. `fx` is only used by the ?verify=1 check against export_weights.py.
+function stepOrg(o, fx) {
+  const src = buf[cur], mid = buf[(cur + 1) % 3], dst = buf[(cur + 2) % 3];
+  gl.bindVertexArray(quadVAO);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, mid.fbo);
+  gl.viewport(0, 0, WW, WH);
+  gl.useProgram(o.p);
+  for (let i = 0; i < 4; i++) bindTex(i, src.tex[i], o.u["uS"+i]);
+  if (!o.baked) { bindTex(4, o.texW1, o.u.uW1); bindTex(5, o.texW2, o.u.uW2); }
+  gl.uniform1f(o.u.uFrame, frame);
+  if (fx) { gl.uniform1f(o.u.uFire, fx.fire); gl.uniform1f(o.u.uFireScale, fx.fireScale); }
+  gl.uniform1f(o.u.uHeal, fx ? 1 : heal);
+  if (o.mod) gl.uniform3f(o.u.uMod, fx ? 0 : mod[0], fx ? 0 : mod[1], fx ? 0 : mod[2]);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+  gl.useProgram(maskP);
+  bindTex(0, src.tex[0], mu.uA0);
+  for (let i = 0; i < 4; i++) bindTex(1 + i, mid.tex[i], mu["uM"+i]);
+  if (fx) {
+    gl.uniform2f(mu.uMouse, fx.mouse[0], fx.mouse[1]);
+    gl.uniform1f(mu.uLesion, fx.lesion);
+    gl.uniform4fv(mu.uBlast, fx.blasts);
+    gl.uniform4fv(mu.uCut, fx.cut);
+  } else {
+    gl.uniform2f(mu.uMouse, brush.x, brush.y);
+    gl.uniform1f(mu.uLesion, lesion);
+    gl.uniform4fv(mu.uBlast, blastMask);
+    gl.uniform4fv(mu.uCut, cutU);
+  }
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  cur = (cur + 2) % 3;
+  frame++;
+}
+
+// ---------------------------------------------------------------- view ---
+let dpr = 1, viewScale = 1, viewOffX = 0, viewOffY = 0, viewAnchor = 0.46;
+function pickDpr() {
+  const d = window.devicePixelRatio || 1;
+  if (Q.dpr) return parseFloat(Q.dpr);
+  // crisp on Retina laptops and phones; capped so a 5K display does not pay 4x the fill
+  const css = innerWidth * innerHeight;
+  return d * d * css > 8.5e6 ? Math.sqrt(8.5e6 / css) : d;
+}
+let camX = 48, camY = 48;                                // world cell shown at the screen's anchor point
+function updateCamera() {
+  viewOffX = canvas.width / 2 - camX * viewScale;
+  viewOffY = canvas.height * viewAnchor - camY * viewScale;   // a touch above centre: room for the pill bar
+}
+function resize() {
+  dpr = pickDpr();
+  canvas.width  = Math.max(1, Math.round(innerWidth * dpr));
+  canvas.height = Math.max(1, Math.round(innerHeight * dpr));
+  viewAnchor = canvas.width > canvas.height * 1.9 ? 0.44 : 0.46;      // short windows: a touch higher still
+  const fit = canvas.width < canvas.height * 0.8 ? FIT_CELLS_PORTRAIT
+           : canvas.width > canvas.height * 1.9 ? FIT_CELLS_SHORT : FIT_CELLS;
+  viewScale = Math.min(30, Math.min(canvas.width, canvas.height) / fit);
+  updateCamera();
+}
+addEventListener("resize", resize);
+resize();
+
+// ---------------------------------------------------------------- events ---
+// Wounding works as on the personal-site page: the moving cursor carves a
+// trench whose radius follows its speed, a click blasts a disc. Touch and pen
+// have no hover, so they carve while pressed and a short tap blasts.
+const brush = { x:-999, y:-999, px:-999, py:-999, speed:0, lastMoveAt:-9, lastT:0,
+                down:false, downX:0, downY:0, downAt:0, id:null, type:"mouse", inside:false };
+function toSim(cx, cy) { return [(cx * dpr - viewOffX) / viewScale, (cy * dpr - viewOffY) / viewScale]; }
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (S.helpOpen) return;
+  markActivity();
+  if (brush.id !== null && e.pointerId !== brush.id) return;   // one brush at a time
+  brush.id = e.pointerId; brush.type = e.pointerType;
+  [brush.x, brush.y] = toSim(e.clientX, e.clientY);
+  brush.px = e.clientX; brush.py = e.clientY; brush.speed = 0;
+  brush.lastT = brush.downAt = now() * 1000;
+  brush.down = true; brush.downX = e.clientX; brush.downY = e.clientY; brush.inside = true;
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+  if (e.pointerType === "mouse") fireBlast(brush.x, brush.y, BLAST_R);
+  e.preventDefault();
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (brush.id !== null && e.pointerId !== brush.id) return;
+  const t = now() * 1000, dt = Math.max(1, t - brush.lastT) / 1000;
+  if (brush.px > -900) {
+    const d = Math.hypot(e.clientX - brush.px, e.clientY - brush.py);
+    brush.speed = brush.speed * 0.7 + (d / dt) * 0.3;
+  }
+  [brush.x, brush.y] = toSim(e.clientX, e.clientY);
+  brush.px = e.clientX; brush.py = e.clientY; brush.lastT = t;
+  brush.lastMoveAt = now(); brush.inside = true;
+  if (brush.id === null) { brush.id = e.pointerId; brush.type = e.pointerType; }
+  markActivity();
+});
+function release(e) {
+  if (e.pointerId !== brush.id) return;
+  const still = now() * 1000 - brush.downAt < 320 &&
+                Math.hypot(e.clientX - brush.downX, e.clientY - brush.downY) < 12;
+  if (brush.type !== "mouse" && still) fireBlast(brush.x, brush.y, BLAST_R);
+  brush.down = false;
+  if (brush.type !== "mouse") { brush.id = null; brush.px = brush.py = -999; brush.inside = false; }
+}
+addEventListener("pointerup", release);
+addEventListener("pointercancel", release);
+canvas.addEventListener("pointerleave", (e) => {
+  if (e.pointerId === brush.id && !brush.down) { brush.id = null; brush.inside = false; brush.px = brush.py = -999; }
+});
+
+// -------------------------------------------------------------- app state ---
+const S = {
+  org: "random", childhood: "random", mode: "free", helpOpen: false,
+  stepsSinceSeed: 0, demoPending: false, demoAt: 0,
+  cutUntil: 0, cutEnd: 0, cutOn: false,
+  tx: null, tx2: 0, saved: null, savedOrg: "random",
+  vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0,
+};
+const TX_WOUND = [50, 50];                // where the challenge wound lands, in cells
+const CUT_RECT = [-1, -1, 48, 97];        // the childhood demo amputates the lizard's left half
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function markActivity() { S.lastActivity = now(); }
+
+const toastEl = document.getElementById("toast");
+let toastTimer = 0;
+function toast(text, ms = 4800) {
+  toastEl.textContent = text;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove("show"), ms);
+}
+
+function clearTransient() {
+  S.demoPending = false; S.cutUntil = 0; S.cutOn = false; cutU.fill(0);
+  blasts.forEach((b) => b.t0 = -1e9);
+}
+function regrow() { seed(); S.stepsSinceSeed = 0; S.deadAt = S.blobAt = 0; }
+
+function setChildhood(c, silent) {
+  if (S.mode === "transplant") endTransplant(false);
+  S.childhood = c; S.org = c;
+  segEl.dataset.state = c;
+  segEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.child === c)));
+  clearTransient(); regrow();
+  S.demoPending = !silent;                       // once regrown, the same amputation for both childhoods
+  S.demoAt = GROWN_STEPS + Math.round(DEMO_DELAY * SIM_HZ);
+  if (!silent) toast(c === "none"
+    ? "Grew up without signal channels: large wounds fail to heal (illustrated)."
+    : "Grew up with random signal channels: even large wounds heal.");
+}
+function reset() {
+  if (S.mode === "transplant") endTransplant(false);
+  clearTransient(); regrow();
+  toastEl.classList.remove("show");
+}
+function amputate() {
+  cutU.set(CUT_RECT);
+  S.cutUntil = S.cutEnd = now() + CUT_HOLD; S.cutOn = true;
+}
+
+// Transplant: the real defence-study pair from the paper's transfer matrix.
+// The visitor's lizard is snapshotted, the recipient is swapped in from its
+// own grown state, the donor's recorded tonic constant is injected, and a
+// challenge wound lands (in the paper, transfers were evaluated under damage).
+// Whatever happens, the visitor's lizard is restored afterwards.
+function transplant() {
+  if (S.mode === "transplant") return;
+  markActivity();
+  S.saved = snap(); S.savedOrg = S.org;
+  clearTransient();
+  put(home[D.transplant.recipient]);
+  S.org = D.transplant.recipient; S.mode = "transplant";
+  const r = transplantBtn.getBoundingClientRect();
+  S.tx = { t0: now(), wounded: false, wx: (r.left + r.width / 2) * dpr, wy: (r.top + r.height / 2) * dpr };
+  transplantBtn.disabled = true;
+  toast("Sibling's tonic injected. In the paper, one transplanted controller killed 2 of the 5 siblings it was tried on.", 5400);
+}
+function endTransplant(announce) {
+  if (S.mode !== "transplant") return;
+  put(S.saved);
+  S.org = S.savedOrg; S.mode = "free";
+  S.stepsSinceSeed = GROWN_STEPS + 1; S.deadAt = S.blobAt = 0;
+  S.tx2 = now();
+  transplantBtn.disabled = false;
+  if (announce) toast("Back to its own signals.", 2600);
+}
+
+// ---------------------------------------------------------------- vital ---
+const vitBuf = new Float32Array(WW * WH * 4);
+const healthy = {};
+function aliveCount(arrs) {
+  const a = arrs[0]; let n = 0;
+  for (let i = 3; i < a.length; i += 4) if (a[i] > 0.1) n++;
+  return n;
+}
+function readVital() {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  gl.readBuffer(gl.COLOR_ATTACHMENT0);                 // snap() may have left it on another attachment
+  gl.readPixels(0, 0, WW, WH, gl.RGBA, gl.FLOAT, vitBuf);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  S.vital = aliveCount([vitBuf]) / healthy[S.org];
+  let sa = 0, sx = 0, sy = 0;                          // tissue centroid, world cells
+  for (let i = 3; i < vitBuf.length; i += 4) {
+    const a = Math.min(1, Math.max(0, vitBuf[i])); if (a <= 0) continue;
+    const k = (i - 3) >> 2; sa += a; sx += a * ((k % WW) + 0.5); sy += a * (((k / WW) | 0) + 0.5);
+  }
+  S.cx = sa ? sx / sa : 48; S.cy = sa ? sy / sa : 48;
+}
+function attractBlast() {
+  // a blast aimed at the body: shows regeneration to someone just walking past
+  const cells = [];
+  for (let i = 3; i < vitBuf.length; i += 4) if (vitBuf[i] > 0.5) cells.push((i - 3) >> 2);
+  if (!cells.length) return;
+  const k = cells[(Math.random() * cells.length) | 0];
+  fireBlast((k % WW) + 0.5, ((k / WW) | 0) + 0.5, 5 + Math.random() * 3);
+}
+
+// home state per organism: grown once, synchronously, before the first frame
+const home = {};
+for (const k of Object.keys(org)) {
+  seed(); stepOrg(org[k]); performance.mark(`nca:compile-${k}`);   // the GPU backend compiles the step shader on first use
+  for (let i = 1; i < 224; i++) stepOrg(org[k]);
+  home[k] = snap();
+  healthy[k] = aliveCount(home[k]);
+}
+performance.mark("nca:home");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+if (reducedMotion) { put(home.random); S.stepsSinceSeed = GROWN_STEPS + 1; } else seed();
+
+// ---------------------------------------------------------------- loop ---
+let last = now(), acc = 0, fps = 60, vitAt = 0, stepsAcc = 0, hudAt = 0;
+const dbgEl = document.getElementById("dbg");
+if (Q.debug) dbgEl.style.display = "block";
+
+function update(t, dt) {
+  // cursor wound: wounds require MOVEMENT, so a parked pointer can never grind a hole
+  const moving = t - brush.lastMoveAt < 0.15;
+  const canCarve = brush.type === "mouse" ? brush.inside : brush.down;
+  const targetLesion = (!S.helpOpen && canCarve && moving && brush.speed > 45) ? Math.min(6, 1.5 + brush.speed * 0.003) : 0;
+  lesion += (targetLesion - lesion) * 0.3; if (lesion < 0.05) lesion = 0;
+  brush.speed *= 0.92;
+
+  if (S.demoPending && S.stepsSinceSeed >= S.demoAt) { S.demoPending = false; amputate(); }
+  if (S.cutOn && t >= S.cutUntil) { S.cutOn = false; cutU.fill(0); }
+
+  if (S.mode === "transplant") {
+    const e = t - S.tx.t0;
+    if (!S.tx.wounded && e >= TX_WOUND_AT) { S.tx.wounded = true; fireBlast(TX_WOUND[0], TX_WOUND[1], BLAST_R); }
+    if (e >= TX_END) endTransplant(true);
+  }
+  tonic += ((S.mode === "transplant" ? 1 : 0) - tonic) * Math.min(1, dt * 9);
+  // ILLUSTRATION: only the grown "no channels" organism gets weakened regrowth
+  const healTarget = (S.org === "none" && S.mode === "free" && S.stepsSinceSeed > GROWN_STEPS) ? FRAGILE_HEAL : 1;
+  heal += (healTarget - heal) * Math.min(1, dt * 5);
+  mod = S.mode === "transplant" ? D.transplant.tonic : [0, 0, 0];
+
+  let sk = 0;      // sick look: tissue lost, or (under a foreign tonic) tissue growing wild
+  if (S.mode === "transplant") sk = clamp((S.vital - 1.25) / 0.9, 0, 1);
+  else if (S.stepsSinceSeed > 30) sk = clamp((0.35 - S.vital) / 0.25, 0, 1);
+  sick += (sk - sick) * Math.min(1, dt * 6);
+
+  if (S.mode === "free" && S.stepsSinceSeed > GROWN_STEPS) {   // watchdogs
+    if (S.vital < DEAD_VITAL) { if (!S.deadAt) S.deadAt = t; else if (t - S.deadAt > 1.6) reborn("Wiped out. Regrowing from a single cell."); }
+    else S.deadAt = 0;
+    if (S.vital > BLOB_VITAL) { if (!S.blobAt) S.blobAt = t; else if (t - S.blobAt > 4) reborn("Overgrown. Regrowing from a single cell."); }
+    else S.blobAt = 0;
+  }
+
+  // a badly shaken lizard can wander: the view follows slowly, within limits, so it stays on screen
+  const far = Math.hypot(S.cx - 48, S.cy - 48) > 14 && S.stepsSinceSeed > GROWN_STEPS && S.vital > 0.3;
+  const tx = far ? clamp(S.cx, 41, 55) : 48, ty = far ? clamp(S.cy, 41, 55) : 48;
+  const kf = Math.min(1, dt / 2.5);
+  camX += (tx - camX) * kf; camY += (ty - camY) * kf;
+  updateCamera();
+
+  const idle = t - S.lastActivity;
+  // (only the robust organism: the fragile one is meant to keep its wounds, and
+  // repeated blasts on it would slowly puff it up instead)
+  if (S.mode === "free" && S.org !== "none" && !S.demoPending && idle > ATTRACT_IDLE && t - S.lastAttract > ATTRACT_EVERY &&
+      S.stepsSinceSeed > GROWN_STEPS && S.vital > 0.6) { S.lastAttract = t; attractBlast(); }
+  if (idle > IDLE_RESET) {                            // the next visitor gets a clean lizard
+    setChildhood("random", true); S.lastActivity = t;             // re-arm: reset once, not every frame
+  }
+}
+function reborn(msg) { clearTransient(); regrow(); if (msg) toast(msg, 3200); }
+
+const NO_WAVE = new Float32Array(4);
+function draw(t) {
+  gl.useProgram(dispP);
+  bindTex(0, buf[cur].tex[0], du.uS0);
+  gl.uniform2f(du.uRes, canvas.width, canvas.height);
+  gl.uniform2f(du.uViewOff, viewOffX, viewOffY);
+  gl.uniform1f(du.uViewScale, viewScale);
+  gl.uniform2f(du.uMouse, brush.x, brush.y);
+  gl.uniform1f(du.uLesion, lesion);
+  gl.uniform1f(du.uBrush, (!S.helpOpen && brush.type === "mouse" && brush.inside) ? Math.max(lesion, 2.2) : 0);
+  gl.uniform4fv(du.uBlast, blastDisp);
+  const veil = S.cutOn ? 1 : clamp(1 - (t - S.cutEnd) / 0.5, 0, 1);
+  gl.uniform4fv(du.uCut, veil > 0 ? new Float32Array(CUT_RECT) : noCut);
+  gl.uniform1f(du.uCutStr, veil);
+  let wave = NO_WAVE;
+  if (S.tx && t - S.tx.t0 < 1.1) { const e = t - S.tx.t0; wave = new Float32Array([S.tx.wx, S.tx.wy, e * 2600 * dpr, 1 - e / 1.1]); }
+  else if (S.tx2 && t - S.tx2 < 0.9) { const e = t - S.tx2; wave = new Float32Array([canvas.width / 2, canvas.height * 0.46, e * 2600 * dpr, 0.6 * (1 - e / 0.9)]); }
+  gl.uniform4fv(du.uWave, wave);
+  gl.uniform1f(du.uTonic, tonic);
+  gl.uniform1f(du.uSick, sick);
+  gl.uniform1f(du.uGridOn, gridOn);
+  gl.bindVertexArray(quadVAO);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+function loop() {
+  if (!Q.tick) requestAnimationFrame(loop);
+  if (!hudAt) performance.mark("nca:first-loop");
+  const t = now();
+  const dt = Math.min(DT_CAP, t - last); last = t;
+  if (dt > 0) fps = fps * 0.95 + (1 / dt) * 0.05;
+
+  update(t, dt);
+  packBlasts(t);
+  acc += dt * (S.mode === "transplant" ? TX_HZ : SIM_HZ);
+  const n = Math.min(MAX_STEPS, Math.floor(acc)); acc -= n;
+  for (let i = 0; i < n; i++) stepOrg(org[S.org]);
+  S.stepsSinceSeed += n; stepsAcc += n;
+  if (t - vitAt > 0.2) { vitAt = t; readVital(); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  draw(t);
+
+  if (Q.debug && t - hudAt > 0.5) {
+    const d = t - hudAt; hudAt = t;
+    dbgEl.textContent = `${fps.toFixed(0)} fps · ${(stepsAcc / d).toFixed(0)} steps/s · vital ${S.vital.toFixed(2)} · ${S.org}/${S.mode} · baked ${window.__baked.join("")} · dpr ${dpr.toFixed(2)} · gl ${gl.getError()}`;
+    stepsAcc = 0;
+  }
+}
+
+// -------------------------------------------------------------------- ui ---
+const segEl = document.getElementById("childhood");
+const transplantBtn = document.getElementById("transplantBtn");
+const helpEl = document.getElementById("help");
+const helpBtn = document.getElementById("helpBtn");
+function setHelp(open) {
+  if (open === S.helpOpen) return;
+  S.helpOpen = open;
+  helpEl.hidden = !open;
+  void helpEl.offsetWidth;                             // commit the un-hidden state so the fade actually plays
+  helpEl.classList.toggle("show", open);
+  if (open) { document.getElementById("helpClose").focus(); markActivity(); } else helpBtn.focus();
+}
+segEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { markActivity(); setChildhood(b.dataset.child, false); }));
+document.getElementById("resetBtn").addEventListener("click", () => { markActivity(); reset(); });
+transplantBtn.addEventListener("click", transplant);
+helpBtn.addEventListener("click", () => { markActivity(); setHelp(true); });
+document.getElementById("helpClose").addEventListener("click", () => { markActivity(); setHelp(false); });
+helpEl.addEventListener("click", (e) => { if (e.target === helpEl) { markActivity(); setHelp(false); } });
+addEventListener("keydown", (e) => {
+  markActivity();
+  const k = e.key.toLowerCase();
+  if (k === "escape") return setHelp(false);
+  if (S.helpOpen) return;
+  if (k === "r") reset();
+  else if (k === "t") transplant();
+  else if (k === "1") setChildhood("none", false);
+  else if (k === "2") setChildhood("random", false);
+  else if (k === "g") gridOn = 1 - gridOn;
+});
+// paper link + QR: fill PAPER_URL / QR_SRC at the top of this script
+if (PAPER_URL) { const a = document.getElementById("paperLink"); a.href = PAPER_URL; a.hidden = false; }
+if (QR_SRC) document.getElementById("qrBox").innerHTML = `<img src="${QR_SRC}" alt="QR code to the paper">`;
+
+// offline after the first visit: a tiny service worker caches the four files
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+
+function flush() {                   // dev: block until everything submitted so far has run on the GPU
+  const px = new Float32Array(4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buf[cur].fbo);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, fireBlast, setChildhood, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
+
+// ?verify=1 (dev): replay export_weights.py --browser-ref with every cell
+// forced to fire and compare the GPU's 16-channel state with the reference.
+async function runVerify() {
+  const ref = await (await fetch("verify_ref.json")).json();
+  const toArrs = (flat) => [0,1,2,3].map((t) => {      // texture t holds channels 4t..4t+3
+    const a = new Float32Array(WW * WH * 4);
+    for (let k = 0; k < 4; k++) { const c = 4 * t + k;
+      for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) a[(y * WW + x) * 4 + k] = flat[c * WW * WH + y * WW + x]; }
+    return a;
+  });
+  const out = {};
+  window.__ref = ref;
+  for (const [name, r] of Object.entries(ref.organisms)) {
+    const fxFor = (spec) => {
+      const blasts = new Float32Array(NB4), cut = new Float32Array(4), fx = { fire: 1, fireScale: 1, mouse: [0, 0], lesion: 0, blasts, cut };
+      if (spec && "blast" in spec) blasts.set(spec.blast.concat([1]), 0);
+      if (spec && "lesion" in spec) { fx.mouse = spec.mouse; fx.lesion = spec.lesion; }
+      if (spec && "cut" in spec) cut.set(spec.cut);
+      return fx;
+    };
+    const diff = (got, ref) => {
+      let d = 0, scale = 0;
+      for (let c = 0; c < 16; c++) for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) {
+        const a = got[c >> 2][(y * WW + x) * 4 + (c & 3)], b = ref[c * WW * WH + y * WW + x];
+        d = Math.max(d, Math.abs(a - b)); scale = Math.max(scale, Math.abs(b));
+      }
+      return { maxDiff: d, maxAbs: scale, pass: d < 1e-2 };
+    };
+    put(toArrs(r.start));
+    stepOrg(org[name], fxFor(null));
+    const one = diff(snap(), r.after1);                 // one deterministic step
+    put(toArrs(r.start));
+    for (const spec of r.script) stepOrg(org[name], fxFor(spec));
+    const all = diff(snap(), r.final);                  // nine steps with scripted damage
+    out[name] = { step1: one, script: all, pass: one.pass && all.pass };
+  }
+  for (const o of Object.values(org)) { gl.useProgram(o.p); gl.uniform1f(o.u.uFire, o.fireRate); gl.uniform1f(o.u.uFireScale, o.fireScale); }
+  gl.useProgram(null);
+  window.__verify = out;
+  console.table(out);
+}
+// ?tick=1 (dev): setTimeout-driven loop, immune to rAF throttling in hidden panes
+// ?manual=1 (dev): no loop at all; drive __demo.advance(seconds) from a test script
+function advance(sec, dt = 1 / SIM_HZ) {        // exactly what a 60 Hz display would run
+  for (let e = 0; e < sec - 1e-9; e += dt) { vClock += dt; loop(); }
+}
+function startLoop() {
+  if (Q.manual) return;
+  if (Q.tick) { const tickFn = () => { loop(); setTimeout(tickFn, 16); }; setTimeout(tickFn, 16); }
+  else requestAnimationFrame(loop);
+}
+if (Q.verify) runVerify().then(startLoop).catch((e) => { window.__err = String(e); startLoop(); });
+else startLoop();
+</script>
+</body>
+</html>
