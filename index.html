@@ -191,7 +191,7 @@ const TX_END        = 4.3;     // seconds after injection when the transplant se
 const ATTRACT_IDLE  = 14;      // seconds of stillness before the lizard starts wounding itself
 const ATTRACT_EVERY = 7;       // seconds between attract blasts
 const IDLE_RESET    = 90;      // seconds of stillness before the clean-state reset
-const DEAD_VITAL    = 0.12;    // below this fraction of its healthy tissue an organism counts as dead
+const DEAD_VITAL    = 0.2;     // below this fraction of its healthy tissue an organism counts as dead (a remnant this small never comes back)
 const SMALL_VITAL   = 0.6;     // the robust organism below this for SMALL_SECS has regrown stunted
 const SMALL_SECS    = 6;
 const BLOB_VITAL    = 1.9;     // above this fraction it has overgrown into junk
@@ -800,7 +800,10 @@ function clearTransient() {
   S.demoPending = false; S.cutUntil = 0; S.cutOn = false; cutU.fill(0);
   blasts.forEach((b) => b.t0 = -1e9);
 }
-function regrow() { seed(); S.stepsSinceSeed = 0; S.deadAt = S.blobAt = S.smallAt = 0; heal = 1; }   // a seedling always grows at full strength
+function regrow() {
+  seed(); S.stepsSinceSeed = 0; S.deadAt = S.blobAt = S.smallAt = 0; heal = 1;   // a seedling always grows at full strength
+  lesion = 0; brush.speed = 0; brush.lastMoveAt = -9;              // and no leftover cursor wound sits on top of the seed
+}
 
 function setChildhood(c, silent) {
   if (S.mode === "transplant") endTransplant(false);
@@ -942,16 +945,20 @@ function update(t, dt) {
   else if (S.stepsSinceSeed > GROWN_STEPS) sk = clamp((0.35 - S.vital) / 0.25, 0, 1);   // a seedling is small, not sick
   sick += (sk - sick) * Math.min(1, dt * 6);
 
-  if (S.mode === "free" && S.stepsSinceSeed > GROWN_STEPS) {   // watchdogs
-    if (!healthy[S.org]) ensureHome(S.org);          // only on a slow first second
+  const grown = S.stepsSinceSeed > GROWN_STEPS;
+  // watchdogs. An organism with no living cell at all cannot come back, however young.
+  if (S.mode === "free" && (grown || (S.vital === 0 && S.stepsSinceSeed > 12))) {
+    if (grown && !healthy[S.org]) ensureHome(S.org);          // only on a slow first second
     if (S.vital < DEAD_VITAL) { if (!S.deadAt) S.deadAt = t; else if (t - S.deadAt > 1.6) reborn("Wiped out. Regrowing from a single cell."); }
     else S.deadAt = 0;
-    if (S.vital > BLOB_VITAL) { if (!S.blobAt) S.blobAt = t; else if (t - S.blobAt > 4) reborn("Overgrown. Regrowing from a single cell."); }
-    else S.blobAt = 0;
-    // the real network sometimes heals into a runt; that is honest, but not much fun to look at
-    if (S.org !== "none") {
-      if (S.vital < SMALL_VITAL) { if (!S.smallAt) S.smallAt = t; else if (t - S.smallAt > SMALL_SECS) reborn("Regrew small. Regrowing from a single cell."); }
-      else S.smallAt = 0;
+    if (grown) {
+      if (S.vital > BLOB_VITAL) { if (!S.blobAt) S.blobAt = t; else if (t - S.blobAt > 4) reborn("Overgrown. Regrowing from a single cell."); }
+      else S.blobAt = 0;
+      // the real network sometimes heals into a runt; that is honest, but not much fun to look at
+      if (S.org !== "none") {
+        if (S.vital < SMALL_VITAL) { if (!S.smallAt) S.smallAt = t; else if (t - S.smallAt > SMALL_SECS) reborn("Regrew small. Regrowing from a single cell."); }
+        else S.smallAt = 0;
+      }
     }
   }
 
@@ -1074,7 +1081,7 @@ function flush() {                   // dev: block until everything submitted so
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
-window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, fireBlast, setChildhood, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
+window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, heal: () => heal, fireBlast, setChildhood, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
 
 // ?verify=1 (dev): replay export_weights.py --browser-ref with every cell
 // forced to fire and compare the GPU's 16-channel state with the reference.
