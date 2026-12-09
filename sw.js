@@ -26,7 +26,8 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     network
       .then((res) => {
-        if (res.ok) caches.open(CACHE).then((c) => c.put(req, res.clone()));
+        // same-origin only: a captive portal's login page must never land in the cache
+        if (res.ok && res.type === "basic") caches.open(CACHE).then((c) => c.put(req, res.clone()));
         return res;
       })
       .catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match("./index.html")))
