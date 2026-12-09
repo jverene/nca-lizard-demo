@@ -462,6 +462,7 @@ void main(){
   col *= 1. - sh;                                            // soft drop shadow
   float a = clamp(lz.a, 0., 1.);
   vec3 org = lz.a > 1e-4 ? lz.rgb/lz.a : vec3(0.);
+  org = clamp(org, 0., 1.);                                  // the growing front leaves the gamut; no neon flashes
   org = mix(org, vec3(dot(org, vec3(0.299,0.587,0.114)))*vec3(1.02,0.97,0.92), 0.6*uSick);
   org = mix(org, org*vec3(0.78,0.60,1.12) + vec3(0.08,0.02,0.14), 0.65*uTonic);
   col = col*(1.-a) + org*a;
