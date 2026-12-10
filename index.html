@@ -416,6 +416,7 @@ void main(){
 const DISP_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uS0;
+uniform sampler2D uGhost;     // the state just before an amputation: removed tissue lingers as a ghost
 uniform vec2  uWorld;
 uniform vec2  uRes;
 uniform vec2  uViewOff;     // world origin, device px
@@ -482,9 +483,12 @@ void main(){
     }
   }
   if(uCutStr>0.){
+    // the amputation: the removed tissue lingers as a fading ghost, with a bright edge along the cut
+    float ga = inside ? texture(uGhost, (wc+0.5)/uWorld).a : 0.;
     float fx = step(uCut.x, wx.x)*(1.-step(uCut.z, wx.x));
-    float fy = step(uCut.y, wx.y)*(1.-step(uCut.w, wx.y));
-    col = mix(col, teal, fx*fy*0.30*uCutStr);
+    float fy = smoothstep(uCut.y-1.2, uCut.y+0.6, wx.y)*(1.-smoothstep(uCut.w-0.6, uCut.w+1.2, wx.y));
+    col = mix(col, vec3(0.96,0.47,0.42), step(0.1, ga)*(1.-a)*fx*fy*0.62*uCutStr);
+    col = mix(col, vec3(0.88,0.16,0.12), exp(-abs(wx.x-uCut.z)*1.8)*fy*0.85*uCutStr);
   }
   if(uLesion>0.){
     col = mix(col, vec3(0.78,0.84,0.82), exp(-length(tdist(wx,uMouse))*0.5)*0.5);
@@ -597,9 +601,10 @@ gl.uniform1f(mu.uPad, PAD);
 const dispP = prog(VS, DISP_FS);
 const du = {};
 for (const n of ["uS0","uWorld","uRes","uViewOff","uViewScale","uMouse","uLesion","uBrush","uBlast","uCut","uCutStr",
-                 "uWave","uTonic","uSick","uGridOn"]) du[n] = U(dispP, n);
+                 "uWave","uTonic","uSick","uGridOn","uGhost"]) du[n] = U(dispP, n);
 gl.useProgram(dispP);
 gl.uniform1i(du.uS0, 0);
+gl.uniform1i(du.uGhost, 1);
 gl.uniform2f(du.uWorld, WW, WH);
 gl.useProgram(null);
 performance.mark("nca:linked");
@@ -607,6 +612,7 @@ window.__baked = Object.values(org).map(o => o.baked);
 
 // ---------------------------------------------------------------- state ---
 const zeros = new Float32Array(WW * WH * 4);
+const ghostTex = mkTex();                              // the lizard as it was just before an amputation
 const seedArr = new Float32Array(WW * WH * 4);
 seedArr[(SEED[1] * WW + SEED[0]) * 4 + 3] = 1.0;      // alpha only, as utils.make_seed
 const live = mkWorld(), bg = mkWorld();
@@ -779,12 +785,13 @@ canvas.addEventListener("pointerleave", (e) => {
 const S = {
   org: "random", childhood: "random", mode: "free", helpOpen: false,
   stepsSinceSeed: 0, demoPending: false, demoAt: 0,
-  cutUntil: 0, cutEnd: 0, cutOn: false,
+  cutUntil: 0, cutEnd: 0, cutOn: false, cutRect: null, box: null,
   tx: null, tx2: 0, saved: null, savedOrg: "random", savedSteps: 0, smallAt: 0,
   vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0,
 };
 const TX_WOUND = [50, 50];                // where the challenge wound lands, in cells
-const CUT_RECT = [-1, -1, 48, 97];        // the childhood demo amputates the lizard's left half
+const CUT_X = 48;                         // the childhood demo amputates everything left of this column
+const CUT_FULL = [-1, -1, CUT_X, WH + 1]; // the whole column; amputate() narrows it to where the lizard is
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 function markActivity() { S.lastActivity = now(); }
 
@@ -814,9 +821,7 @@ function setChildhood(c, silent) {
   clearTransient(); regrow();
   S.demoPending = !silent;                       // once regrown, the same amputation for both childhoods
   S.demoAt = GROWN_STEPS + Math.round(DEMO_DELAY * SIM_HZ);
-  if (!silent) toast(c === "none"
-    ? "Grew up without signal channels: large wounds fail to heal (illustrated)."
-    : "Grew up with random signal channels: even large wounds heal.");
+  if (!silent) toast(c === "none" ? "Growing up without signal channels." : "Growing up with random signal channels.", 2600);
 }
 function reset() {
   if (S.mode === "transplant") endTransplant(false);
@@ -824,8 +829,17 @@ function reset() {
   toastEl.classList.remove("show");
 }
 function amputate() {
-  cutU.set(CUT_RECT);
+  // only where the lizard actually is, so the screen does not look like it lost a half
+  readVital();                                         // vitBuf now holds the lizard as it is right now
+  gl.bindTexture(gl.TEXTURE_2D, ghostTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, vitBuf);
+  const b = S.box || [0, 0, WW, WH];
+  S.cutRect = [Math.max(-1, b[0] - 3), Math.max(-1, b[1] - 3), CUT_X, Math.min(WH + 1, b[3] + 4)];
+  cutU.set(S.cutRect);
   S.cutUntil = S.cutEnd = now() + CUT_HOLD; S.cutOn = true;
+  toast(S.org === "none"
+    ? "Half cut away. This one cannot grow it back (illustrated)."
+    : "Half cut away. It grows back.", 4200);
 }
 
 // Transplant: the real defence-study pair from the paper's transfer matrix.
@@ -871,11 +885,15 @@ function readVital() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   S.vital = aliveCount([vitBuf]) / (healthy[S.org] || 1);
   let sa = 0, sx = 0, sy = 0;                          // tissue centroid, world cells
+  let x0 = WW, y0 = WH, x1 = -1, y1 = -1;              // and its bounding box, living cells only
   for (let i = 3; i < vitBuf.length; i += 4) {
     const a = Math.min(1, Math.max(0, vitBuf[i])); if (a <= 0) continue;
-    const k = (i - 3) >> 2; sa += a; sx += a * ((k % WW) + 0.5); sy += a * (((k / WW) | 0) + 0.5);
+    const k = (i - 3) >> 2, x = k % WW, y = (k / WW) | 0;
+    sa += a; sx += a * (x + 0.5); sy += a * (y + 0.5);
+    if (vitBuf[i] > 0.1) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
   S.cx = sa ? sx / sa : 48; S.cy = sa ? sy / sa : 48;
+  S.box = x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
 }
 function attractBlast() {
   // a blast aimed at the body: shows regeneration to someone just walking past
@@ -989,6 +1007,7 @@ const NO_WAVE = new Float32Array(4);
 function draw(t) {
   gl.useProgram(dispP);
   bindTex(0, live.set[live.cur].tex[0], du.uS0);
+  bindTex(1, ghostTex, du.uGhost);
   gl.uniform2f(du.uRes, canvas.width, canvas.height);
   gl.uniform2f(du.uViewOff, viewOffX, viewOffY);
   gl.uniform1f(du.uViewScale, viewScale);
@@ -996,8 +1015,8 @@ function draw(t) {
   gl.uniform1f(du.uLesion, lesion);
   gl.uniform1f(du.uBrush, (!S.helpOpen && brush.type === "mouse" && brush.inside) ? Math.max(lesion, 2.2) : 0);
   gl.uniform4fv(du.uBlast, blastDisp);
-  const veil = S.cutOn ? 1 : clamp(1 - (t - S.cutEnd) / 0.5, 0, 1);
-  gl.uniform4fv(du.uCut, veil > 0 ? new Float32Array(CUT_RECT) : noCut);
+  const veil = S.cutOn ? 1 : clamp(1 - (t - S.cutEnd) / 0.9, 0, 1);
+  gl.uniform4fv(du.uCut, veil > 0 ? new Float32Array(S.cutRect || CUT_FULL) : noCut);
   gl.uniform1f(du.uCutStr, veil);
   let wave = NO_WAVE;
   if (S.tx && t - S.tx.t0 < 1.1) { const e = t - S.tx.t0; wave = new Float32Array([S.tx.wx, S.tx.wy, e * 2600 * dpr, 1 - e / 1.1]); }

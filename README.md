@@ -57,7 +57,7 @@ damage. Both agree to about 5e-5.
 | On screen | What it is | Paper finding |
 |---|---|---|
 | **Free play**: move over the lizard to carve, click to blast | The default organism regrows, whatever you do to it | Networks trained with channel exercise regenerate after damage |
-| **Weird childhood**: "Random channels" / "No channels" | Two sibling networks from P1 pair seed 3: the K=3 parent trained with random modulator inputs, and its paired K=0 parent. Toggling regrows the lizard and amputates the same half for both | Robustness comes from training with global signal channels, not from a run-time controller |
+| **Weird childhood**: "Random channels" / "No channels" | Two sibling networks from P1 pair seed 3: the K=3 parent trained with random modulator inputs, and its paired K=0 parent. Toggling regrows the lizard, then cuts the same half away for both; the removed half lingers a moment as a pink ghost and a message says whether it grows back | Robustness comes from training with global signal channels, not from a run-time controller |
 | **Transplant sibling controller** | Recipient `s1` (defence study, K=3) receives donor `s0`'s tonic constant, then a challenge wound | Transferred controllers can be lethal: in the transfer matrix donor `s0` kills recipient `s1` (survival 0.000, final Hamming 0.249); in the single-donor probe it was lethal for 2 of 5 siblings |
 
 The toast on transplant ("one transplanted controller killed 2 of the 5 siblings
