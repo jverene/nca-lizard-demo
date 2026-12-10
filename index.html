@@ -19,8 +19,9 @@
 
   /* bottom-centre pill bar */
   .bar { position:absolute; left:50%; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); transform:translateX(-50%);
-         display:flex; align-items:center; gap:10px; pointer-events:auto; }
-  .row { display:flex; align-items:center; gap:10px; }
+         display:flex; align-items:center; gap:10px; pointer-events:auto;
+         width:max-content; max-width:calc(100vw - 16px); }   /* as wide as its pills, so they only wrap on a narrow screen */
+  .row { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:10px; }   /* wraps to two lines on a narrow phone */
   .pill, .seg { height:56px; background:var(--pill); border-radius:999px; border:1px solid rgba(26,26,30,.07);
          box-shadow:0 1px 2px rgba(26,26,30,.06), 0 10px 30px rgba(26,26,30,.12); }
   .pill { display:flex; align-items:center; gap:9px; padding:0 20px; color:var(--ink);
@@ -52,10 +53,10 @@
   #dbg { position:absolute; left:16px; bottom:calc(16px + env(safe-area-inset-bottom, 0px)); font:400 10px/1.7 var(--mono);
          color:var(--dim); white-space:pre; display:none; }
 
-  /* one-line messages */
-  #toast { position:absolute; left:50%; bottom:calc(92px + env(safe-area-inset-bottom, 0px)); transform:translate(-50%, 10px);
-         max-width:min(92vw, 640px); padding:11px 18px; border-radius:14px; background:rgba(26,26,30,.93); color:#f4f4ef;
-         font:500 14px/1.45 var(--mono); text-align:center; opacity:0; transition:opacity .25s ease, transform .25s ease; }
+  /* one-line messages: inside the bar and pinned above it, so they clear the pills however many rows the bar wraps to */
+  #toast { position:absolute; left:50%; bottom:calc(100% + 10px); transform:translate(-50%, 10px);
+           width:max-content; max-width:min(92vw, 640px); padding:11px 18px; border-radius:14px; background:rgba(26,26,30,.93); color:#f4f4ef;
+           font:500 14px/1.45 var(--mono); text-align:center; opacity:0; pointer-events:none; transition:opacity .25s ease, transform .25s ease; }
   #toast.show { opacity:1; transform:translate(-50%, 0); }
 
   /* "?" card */
@@ -80,13 +81,13 @@
   #fallback { position:absolute; inset:0; display:none; place-items:center; text-align:center; font-size:13px;
          color:var(--dim); padding:2rem; line-height:2; pointer-events:auto; }
 
-  @media (max-width: 760px) {
+  @media (max-width: 990px) {
     .bar { flex-direction:column; gap:8px; bottom:calc(12px + env(safe-area-inset-bottom, 0px)); }
     .pill { height:50px; padding:0 16px; font-size:14px; }
     .pill.icon { width:50px; }
     .seg { height:50px; }
     .seg button { height:42px; font-size:14px; padding:0 12px; }
-    #toast { bottom:calc(134px + env(safe-area-inset-bottom, 0px)); font-size:13px; }
+    #toast { font-size:13px; }
     #foot { max-width:62vw; }
   }
   @media (prefers-reduced-motion: reduce) {
@@ -102,7 +103,6 @@
   <div id="foot">Interactive illustration: quantitative results in the paper.</div>
   <div id="dbg"></div>
   <button type="button" id="helpBtn" class="corner" aria-label="What is this?" aria-haspopup="dialog">?</button>
-  <div id="toast" role="status" aria-live="polite"></div>
 
   <div class="bar">
     <div class="seg" id="controller" role="group" aria-label="Its own evolved controller" data-state="off">
@@ -121,6 +121,11 @@
         </svg>Controller on</button>
     </div>
     <div class="row">
+      <button type="button" id="bigBlastBtn" class="pill" title="One big blast in the middle of the body (B)">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="10" cy="10" r="2.3"/>
+          <path d="M10 2.4v2.4M10 15.2v2.4M2.4 10h2.4M15.2 10h2.4M4.6 4.6l1.7 1.7M13.7 13.7l1.7 1.7M15.4 4.6l-1.7 1.7M6.3 13.7l-1.7 1.7"/>
+        </svg>Test big blast</button>
       <button type="button" id="transplantBtn" class="pill">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="5" cy="11.5" r="2.7"/><circle cx="15" cy="11.5" r="2.7"/>
@@ -131,6 +136,7 @@
           <path d="M16.2 10a6.2 6.2 0 1 1-1.9-4.45"/><path d="M16.6 3.4v3.8h-3.8"/>
         </svg></button>
     </div>
+    <div id="toast" role="status" aria-live="polite"></div>
   </div>
 
   <div id="help" class="help" hidden role="dialog" aria-modal="true" aria-labelledby="helpTitle">
@@ -180,8 +186,7 @@ const GROWN_STEPS   = 170;     // seed -> lizard; from here on the organism coun
 const BLAST_R       = Q.blast ? parseFloat(Q.blast) : 7;      // click / tap blast radius, in cells
 const BLAST_HOLD    = Q.hold ? parseFloat(Q.hold) : 0.1;     // seconds a blast keeps its core clear before healing may start
 const BLAST_RING    = 1.3;     // seconds the blast ring animation lives
-const DEMO_DELAY    = 0.8;     // seconds after regrowth before the demo blast that follows a controller change
-const DEMO_BLAST_R  = Q.demoblast ? parseFloat(Q.demoblast) : 10;   // its radius in cells (a click blast is 7)
+const BIG_BLAST_R   = Q.bigblast ? parseFloat(Q.bigblast) : 10;    // "Test big blast": radius in cells, centred on the body (a click blast is 7)
 const GHOST_SOLID   = 0.5;     // seconds the blasted-away tissue stays visible as a ghost, then...
 const GHOST_FADE    = 0.9;     // ...seconds it takes to fade out
 const TX_WOUND_AT   = 0.9;     // seconds after injection when the challenge wound lands
@@ -410,7 +415,7 @@ void main(){
 const DISP_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uS0;
-uniform sampler2D uGhost;     // the state just before the demo blast
+uniform sampler2D uGhost;     // the state just before a big blast
 uniform vec2  uWorld;
 uniform vec2  uRes;
 uniform vec2  uViewOff;     // world origin, device px
@@ -419,7 +424,7 @@ uniform vec2  uMouse;
 uniform float uLesion;
 uniform float uBrush;       // brush ring radius, 0 = hidden
 uniform vec4  uBlast[${NB}];            // x, y, radius, age (0 = no ring)
-uniform float uGhostStr;    // tissue removed by the demo blast shows as a ghost while this is above zero
+uniform float uGhostStr;    // tissue removed by the big blast shows as a ghost while this is above zero
 uniform vec4  uWave;        // tonic wave: x, y (device px), radius, strength
 uniform float uTonic;       // a controller's tonic is present: its own (soft) or a sibling's (full)
 uniform float uSick;        // the organism is in bad shape
@@ -475,7 +480,7 @@ void main(){
       col = mix(col, teal, glow*0.5);
     }
   }
-  // after the demo blast the tissue that was there lingers as a ghost, wherever nothing has regrown
+  // after a big blast the tissue that was there lingers as a ghost, wherever nothing has regrown
   float ga = uGhostStr > 0. ? (inside ? texture(uGhost, (wc+0.5)/uWorld).a : 0.) : 0.;
   col = mix(col, vec3(0.96,0.47,0.42), step(0.1, ga)*(1.-a)*0.62*uGhostStr);
   if(uLesion>0.){
@@ -600,7 +605,7 @@ window.__baked = Object.values(org).map(o => o.baked);
 
 // ---------------------------------------------------------------- state ---
 const zeros = new Float32Array(WW * WH * 4);
-const ghostTex = mkTex();                              // the lizard as it was just before the demo blast
+const ghostTex = mkTex();                              // the lizard as it was just before a big blast
 const seedArr = new Float32Array(WW * WH * 4);
 seedArr[(SEED[1] * WW + SEED[0]) * 4 + 3] = 1.0;      // alpha only, as utils.make_seed
 const live = mkWorld(), bg = mkWorld();
@@ -771,8 +776,8 @@ canvas.addEventListener("pointerleave", (e) => {
 // -------------------------------------------------------------- app state ---
 const S = {
   org: "lizard", ctrl: false, mode: "free", helpOpen: false,     // ctrl: the lizard's own evolved controller is running
-  stepsSinceSeed: 0, demoPending: false, demoAt: 0,
-  ghostT0: -1e9,                       // when the demo blast landed
+  stepsSinceSeed: 0,
+  ghostT0: -1e9,                       // when the big blast landed
   tx: null, tx2: 0, saved: null, savedSteps: 0,
   vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0, smallAt: 0,
 };
@@ -790,7 +795,7 @@ function toast(text, ms = 4800) {
 }
 
 function clearTransient() {
-  S.demoPending = false; S.ghostT0 = -1e9;
+  S.ghostT0 = -1e9;
   blasts.forEach((b) => b.t0 = -1e9);
 }
 function regrow() {
@@ -798,33 +803,40 @@ function regrow() {
   lesion = 0; brush.speed = 0; brush.lastMoveAt = -9;              // and no leftover cursor wound sits on top of the seed
 }
 
-// The toggle: the same lizard with its own evolved controller off or on. The
-// lizard grows up again in the chosen state, then takes the same big blast, so
-// the visitor can compare how it regrows.
+// The toggle: the lizard's own evolved controller, off or on. It switches on
+// the lizard in front of you; nothing else happens until you wound it.
 function setController(on, silent) {
   if (S.mode === "transplant") endTransplant(false);
   S.ctrl = on;
   segEl.dataset.state = on ? "on" : "off";
   segEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.ctrl === "on") === on)));
-  clearTransient(); regrow();
-  S.demoPending = !silent;                       // once regrown, the same big blast for both states
-  S.demoAt = GROWN_STEPS + Math.round(DEMO_DELAY * SIM_HZ);
-  if (!silent) toast(on ? "Growing up with its own evolved controller running." : "Growing up with no controller.", 2600);
+  if (!silent) toast(on ? "Its own evolved controller is running. Try the big blast." : "No controller now. Try the big blast.", 3200);
 }
 function reset() {
   if (S.mode === "transplant") endTransplant(false);
   clearTransient(); regrow();
   toastEl.classList.remove("show");
 }
-function demoBlast() {
-  readVital();                                         // vitBuf now holds the lizard as it is right now
-  gl.bindTexture(gl.TEXTURE_2D, ghostTex);             // kept, so the blasted-away tissue can linger as a ghost
-  gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, vitBuf);
+// "Test big blast": one blast in the middle of the body, on demand. Every press
+// starts from the same grown lizard (the paper starts every condition from one
+// shared state). That also keeps the test repeatable: under wound after wound
+// this network builds up tissue, so a second blast on the same lizard would
+// only show a swollen one. The tissue the blast removes lingers as a ghost,
+// so the visitor sees what has to grow back.
+function bigBlast() {
+  if (S.mode === "transplant") return;
+  ensureHome(S.org);
+  clearTransient();
+  put(home[S.org]);
+  S.stepsSinceSeed = HOME_STEPS; S.deadAt = S.blobAt = S.smallAt = 0;
+  gl.bindTexture(gl.TEXTURE_2D, ghostTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, home[S.org][0]);
   S.ghostT0 = now();
-  fireBlast(S.cx, S.cy, DEMO_BLAST_R);                 // centred on the body
+  readVital();                                        // where the body is
+  fireBlast(S.cx, S.cy, BIG_BLAST_R);
   toast(S.ctrl
-    ? "Big blast. It grows back the same: the controller changes little."
-    : "Big blast. It grows back.", 4200);
+    ? "Fresh lizard, big blast: it grows back the same. The controller changes little."
+    : "Fresh lizard, big blast: it grows back.", 4200);
 }
 
 // Transplant: a sibling's controller, put into the visitor's own lizard. The
@@ -842,7 +854,7 @@ function transplant() {
   S.mode = "transplant";
   const r = transplantBtn.getBoundingClientRect();
   S.tx = { t0: now(), wounded: false, wx: (r.left + r.width / 2) * dpr, wy: (r.top + r.height / 2) * dpr };
-  transplantBtn.disabled = true;
+  transplantBtn.disabled = bigBlastBtn.disabled = true;
   toast("A sibling's controller, transplanted. In the paper, this one was lethal to this lizard in every run.", 5400);
 }
 function endTransplant(announce) {
@@ -852,7 +864,7 @@ function endTransplant(announce) {
   S.stepsSinceSeed = S.savedSteps; S.deadAt = S.blobAt = S.smallAt = 0;   // a seedling goes on growing where it left off
   readVital();
   S.tx2 = now();
-  transplantBtn.disabled = false;
+  transplantBtn.disabled = bigBlastBtn.disabled = false;
   if (announce) toast("Back to its own signals.", 2600);
 }
 
@@ -927,8 +939,6 @@ function update(t, dt) {
   lesion += (targetLesion - lesion) * 0.3; if (lesion < 0.05) lesion = 0;
   brush.speed *= 0.92;
 
-  if (S.demoPending && S.stepsSinceSeed >= S.demoAt) { S.demoPending = false; demoBlast(); }
-
   if (S.mode === "transplant") {
     const e = t - S.tx.t0;
     if (!S.tx.wounded && e >= TX_WOUND_AT) { S.tx.wounded = true; fireBlast(TX_WOUND[0], TX_WOUND[1], BLAST_R); }
@@ -967,14 +977,14 @@ function update(t, dt) {
   updateCamera();
 
   const idle = t - S.lastActivity;
-  if (S.mode === "free" && !S.demoPending && idle > ATTRACT_IDLE && t - S.lastAttract > ATTRACT_EVERY &&
+  if (S.mode === "free" && idle > ATTRACT_IDLE && t - S.lastAttract > ATTRACT_EVERY &&
       S.stepsSinceSeed > GROWN_STEPS && S.vital > 0.6) {
     S.lastAttract = t;
     // nobody is watching closely: if the last blast was not healed back, start over instead of wearing it down
     if (S.vital < 0.85) regrow(); else attractBlast();
   }
   if (idle > IDLE_RESET) {                            // the next visitor gets a clean lizard, controller off
-    setController(false, true); S.lastActivity = t;             // re-arm: reset once, not every frame
+    setController(false, true); regrow(); S.lastActivity = t;             // re-arm: reset once, not every frame
   }
 }
 function reborn(msg) { clearTransient(); regrow(); if (msg) toast(msg, 3200); }
@@ -1036,6 +1046,7 @@ function loop() {
 // -------------------------------------------------------------------- ui ---
 const segEl = document.getElementById("controller");
 const transplantBtn = document.getElementById("transplantBtn");
+const bigBlastBtn = document.getElementById("bigBlastBtn");
 const helpEl = document.getElementById("help");
 const helpBtn = document.getElementById("helpBtn");
 function setHelp(open) {
@@ -1049,6 +1060,7 @@ function setHelp(open) {
 segEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { markActivity(); setController(b.dataset.ctrl === "on", false); }));
 document.getElementById("resetBtn").addEventListener("click", () => { markActivity(); reset(); });
 transplantBtn.addEventListener("click", transplant);
+bigBlastBtn.addEventListener("click", () => { markActivity(); bigBlast(); });
 helpBtn.addEventListener("click", () => { markActivity(); setHelp(true); });
 document.getElementById("helpClose").addEventListener("click", () => { markActivity(); setHelp(false); });
 helpEl.addEventListener("click", (e) => { if (e.target === helpEl) { markActivity(); setHelp(false); } });
@@ -1060,6 +1072,7 @@ addEventListener("keydown", (e) => {
   if (k === "r") reset();
   else if (k === "t") transplant();
   else if (k === "c") setController(!S.ctrl, false);
+  else if (k === "b") bigBlast();
   else if (k === "g") gridOn = 1 - gridOn;
 });
 // paper link + QR: fill PAPER_URL / QR_SRC at the top of this script
@@ -1075,7 +1088,7 @@ function flush() {                   // dev: block until everything submitted so
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
-window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, mod: () => mod, fireBlast, setController, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
+window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, mod: () => mod, fireBlast, bigBlast, setController, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
 
 // ?verify=1 (dev): replay export_weights.py --browser-ref with every cell
 // forced to fire and compare the GPU's 16-channel state with the reference.
