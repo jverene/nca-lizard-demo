@@ -1,8 +1,8 @@
-// Wall-clock healing timeline for the robust lizard in the real animation loop.
+// Wall-clock healing timeline for the lizard in the real animation loop.
 import { open, sleep } from "./harness.mjs";
 const p = await open(process.argv[2] + "/index.html");
 const ev = p.ev;
-for (let i = 0; i < 100; i++) { if (await ev("!!(window.__demo && Object.keys(window.__demo.home).length === 3 && window.__demo.S.stepsSinceSeed > 200)")) break; await sleep(100); }
+for (let i = 0; i < 100; i++) { if (await ev("!!(window.__demo && Object.keys(window.__demo.home).length === 1 && window.__demo.S.stepsSinceSeed > 200)")) break; await sleep(100); }
 const sample = () => ev(`(() => { const d = window.__demo, S = d.S, t = document.getElementById("toast"); return [+S.vital.toFixed(2), t.classList.contains("show") ? t.textContent.slice(0, 11) : "", S.stepsSinceSeed]; })()`);
 const run = async (label, setup, secs) => {
   await ev(setup); const row = [];

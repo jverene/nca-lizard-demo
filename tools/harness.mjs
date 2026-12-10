@@ -1,6 +1,6 @@
 // Minimal CDP harness: headless Chrome, one page.  const p = await open(url); await p.ev(js); await p.close();
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,6 +18,6 @@ export async function open(url, { w = 1440, h = 900, dpr = 2 } = {}) {
   await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
   await cdp("Page.navigate", { url });
   for (let i = 0; i < 200; i++) { if (await ev("!!(window.__demo || window.__err)")) break; await sleep(50); }
-  const close = () => { ws.close(); chrome.kill("SIGKILL"); };
+  const close = () => { ws.close(); chrome.kill("SIGKILL"); try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}; };   // do not leave the browser profile behind
   return { ev, logs, close };
 }

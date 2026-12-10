@@ -1,7 +1,7 @@
 // Frame-pacing measurement of the live demo in headless Chrome (real engine, no test flags).
 // usage: node perf.mjs <url> [seconds] [scenario]
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -73,10 +73,11 @@ try {
   out.longFrames = iv.map((x, i) => [Math.round((inWindow[i + 3] - t0) / 100) / 10, Math.round(x)]).filter((q) => q[1] > 20);   // [seconds into the window, ms]
   iv.sort((a, b) => a - b);
   const q = (p) => +iv[Math.min(iv.length - 1, Math.floor(p * iv.length))].toFixed(2);
-  out.frames = inWindow.length; out.fps = +(iv.filter((x) => x > 0.5).length / secs).toFixed(1);
+  out.frames = inWindow.length; out.fps = +(iv.filter((x) => x > 0.5).length / ((fin.stop - t0) / 1000)).toFixed(1);   // per second of the window actually measured
   out.frameMs = { median: q(0.5), p95: q(0.95), p99: q(0.99), max: +iv[iv.length - 1].toFixed(1) };
   out.over = { "20ms": iv.filter((x) => x > 20).length, "34ms": iv.filter((x) => x > 34).length, "100ms": iv.filter((x) => x > 100).length };
 } catch (e) { out.error = String(e && e.message || e); }
 ws.close(); chrome.kill("SIGKILL");
+if (!process.env.NCA_PERF_PROFILE) try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {};   // a reused profile (warm shader cache) is kept
 console.log(JSON.stringify(out));
 process.exit(0);

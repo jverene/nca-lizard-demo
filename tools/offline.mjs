@@ -1,6 +1,6 @@
 // Offline test: visit once (service worker installs), reload under its control, then cut the network and load again.
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const base = process.argv[2];
@@ -34,4 +34,4 @@ out.offlineStepsLater = await evaluate("window.__demo ? window.__demo.S.stepsSin
 await cdp("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 out.served = served;
 console.log(JSON.stringify(out, null, 1));
-ws.close(); chrome.kill("SIGKILL"); process.exit(0);
+ws.close(); chrome.kill("SIGKILL"); try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}; process.exit(0);   // do not leave the browser profile behind

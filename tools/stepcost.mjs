@@ -1,6 +1,6 @@
 // Per-step and per-frame GPU cost (synchronised with a 1-pixel readback) for both weight paths.
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const url = process.argv[2];
@@ -17,7 +17,7 @@ const evaluate = async (expression) => { const r = await cdp("Runtime.evaluate",
 await cdp("Page.enable");
 await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
 await cdp("Page.navigate", { url });
-for (let i = 0; ; i++) { if (await evaluate("!!window.__demo && Object.keys(window.__demo.home).length === 3")) break; if (i > 300) throw new Error("not ready"); await new Promise((r) => setTimeout(r, 50)); }
+for (let i = 0; ; i++) { if (await evaluate("!!window.__demo && Object.keys(window.__demo.home).length === 1")) break; if (i > 300) throw new Error("not ready"); await new Promise((r) => setTimeout(r, 50)); }
 const r = await evaluate(`(() => {
   const d = window.__demo, gl = document.getElementById("gl").getContext("webgl2");
   const save = d.snap();                                  // do not disturb the live state
@@ -38,4 +38,4 @@ const r = await evaluate(`(() => {
   out.glErr = gl.getError();
   return out; })()`);
 console.log(JSON.stringify(r));
-ws.close(); chrome.kill("SIGKILL"); process.exit(0);
+ws.close(); chrome.kill("SIGKILL"); try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}; process.exit(0);   // do not leave the browser profile behind

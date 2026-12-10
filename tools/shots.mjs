@@ -1,6 +1,6 @@
 // Real screenshots of the shipped page in headless Chrome (DOM overlay included).
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ async function session(w, h, dpr, fn) {
   await cdp("Page.enable"); await cdp("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
   const shot = async (name) => { const r = await cdp("Page.captureScreenshot", { format: "png"}); writeFileSync(join(dir, name + ".png"), Buffer.from(r.result.data, "base64")); };
   await fn({ ev, shot, cdp });
-  ws.close(); chrome.kill("SIGKILL");
+  ws.close(); chrome.kill("SIGKILL"); try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {};
 }
 await session(1440, 900, 1, async ({ ev, shot, cdp }) => {
   await cdp("Page.navigate", { url: base + "/index.html?debug=1" });
@@ -35,14 +35,14 @@ await session(1440, 900, 1, async ({ ev, shot, cdp }) => {
   await ev(`(() => { const c = document.getElementById("gl"); for (const t of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(t, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 414, bubbles: true })); return 1; })()`);
   await sleep(140); await shot("06_blast_ring_0.14s");
   await sleep(2500); await shot("07_after_blast_2.6s");
-  // "Controller on": regrow with its own controller, then the big blast (3.6 s after the click)
-  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`);
-  await sleep(1500); await shot("08_controller_on_growing");
-  await sleep(2150); await shot("09_controller_on_blast_0.05s");
-  await sleep(500); await shot("10_controller_on_blast_0.55s");
-  await sleep(1500); await shot("11_controller_on_regrown_2s");
+  // "Controller on" is a live switch; "Test big blast" is the visitor's to press
+  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`); await sleep(900); await shot("08_controller_on");
+  await sleep(2800);
+  await ev(`document.getElementById("bigBlastBtn").click()`); await sleep(120); await shot("09_big_blast_0.12s");
+  await sleep(600); await shot("10_big_blast_0.7s");
+  await sleep(2000); await shot("11_regrown_2.7s");
   // transplant
-  await sleep(2500);
+  await sleep(2000);
   await ev(`document.getElementById("transplantBtn").click()`); await sleep(450); await shot("12_transplant_0.45s");
   await sleep(1150); await shot("13_transplant_1.6s");
   await sleep(1300); await shot("14_transplant_2.9s");
@@ -52,10 +52,11 @@ await session(1440, 900, 1, async ({ ev, shot, cdp }) => {
 });
 await session(390, 844, 2, async ({ ev, shot, cdp }) => {
   await cdp("Page.navigate", { url: base + "/index.html" }); await sleep(5500); await shot("20_phone_portrait");
-  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`); await sleep(3700); await shot("21_phone_blast");
-  await sleep(1500); await shot("22_phone_regrown");
+  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`); await sleep(900); await shot("21_phone_controller_on");
+  await ev(`document.getElementById("bigBlastBtn").click()`); await sleep(150); await shot("22_phone_blast");
+  await sleep(2000); await shot("23_phone_regrown");
 });
 await session(844, 390, 2, async ({ ev, shot, cdp }) => {
-  await cdp("Page.navigate", { url: base + "/index.html" }); await sleep(5500); await shot("21_phone_landscape");
+  await cdp("Page.navigate", { url: base + "/index.html" }); await sleep(5500); await shot("30_phone_landscape");
 });
 process.exit(0);

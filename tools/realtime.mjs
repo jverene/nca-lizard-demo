@@ -1,6 +1,6 @@
-// Wall-clock behaviour in the real animation loop (no scripted clock): transplant, controller toggle, scribble.
+// Wall-clock behaviour in the real animation loop (no scripted clock): transplant, controller toggle, big blast button, scribble.
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const base = process.argv[2];
@@ -26,7 +26,10 @@ out.transplant = [];
 for (let i = 0; i < 11; i++) { await sleep(500); out.transplant.push(await sample()); }
 await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`);
 out.controllerOn = [];
-for (let i = 0; i < 10; i++) { await sleep(500); out.controllerOn.push(await sample()); }
+for (let i = 0; i < 6; i++) { await sleep(500); out.controllerOn.push(await sample()); }
+await ev(`document.getElementById("bigBlastBtn").click()`);
+out.bigBlast = [];
+for (let i = 0; i < 6; i++) { await sleep(500); out.bigBlast.push(await sample()); }
 await ev(`(() => { const c = document.getElementById("gl"); let i = 0; window.__scrib = setInterval(() => { c.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientX: 620 + Math.random() * 220, clientY: 300 + Math.random() * 260, bubbles: true })); }, 16); return 1; })()`);
 out.scribble = [];
 for (let i = 0; i < 6; i++) { await sleep(500); out.scribble.push(await sample()); }
@@ -37,8 +40,9 @@ out.err = await ev("window.__err");
 const row = (s) => `${String(s.t).padStart(6)}s ${s.org}/${s.mode} st ${String(s.steps).padStart(4)} v ${s.vital} ${s.dis ? "btn-off" : "btn-on "} ${s.seg} ${s.toast ? "TOAST:" + s.toast : ""}`;
 console.log("start:        " + row(out.start));
 console.log("-- transplant --"); out.transplant.forEach((s) => console.log(row(s)));
-console.log("-- 'Controller on': regrow, then the big blast --"); out.controllerOn.forEach((s) => console.log(row(s)));
+console.log("-- 'Controller on' (a live switch: nothing else happens) --"); out.controllerOn.forEach((s) => console.log(row(s)));
+console.log("-- 'Test big blast' --"); out.bigBlast.forEach((s) => console.log(row(s)));
 console.log("-- scribble, controller on --"); out.scribble.forEach((s) => console.log(row(s)));
 console.log("-- after --"); out.afterScribble.forEach((s) => console.log(row(s)));
 console.log("err: " + JSON.stringify(out.err));
-ws.close(); chrome.kill("SIGKILL"); process.exit(0);
+ws.close(); chrome.kill("SIGKILL"); try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch {}; process.exit(0);   // do not leave the browser profile behind
