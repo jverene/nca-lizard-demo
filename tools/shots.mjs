@@ -1,10 +1,11 @@
 // Real screenshots of the shipped page in headless Chrome (DOM overlay included).
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const base = process.argv[2], dir = fileURLToPath(new URL("./shots", import.meta.url));   // usage: node shots.mjs http://127.0.0.1:8765
+mkdirSync(dir, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function session(w, h, dpr, fn) {
   const profile = mkdtempSync(join(tmpdir(), "nca-perf-"));
@@ -21,7 +22,7 @@ async function session(w, h, dpr, fn) {
   await fn({ ev, shot, cdp });
   ws.close(); chrome.kill("SIGKILL");
 }
-await session(1440, 900, 2, async ({ ev, shot, cdp }) => {
+await session(1440, 900, 1, async ({ ev, shot, cdp }) => {
   await cdp("Page.navigate", { url: base + "/index.html?debug=1" });
   await sleep(900); await shot("01_loading_0.9s");              // still starting up or just seeded
   await sleep(1500); await shot("02_growing_2.4s");
@@ -34,23 +35,27 @@ await session(1440, 900, 2, async ({ ev, shot, cdp }) => {
   await ev(`(() => { const c = document.getElementById("gl"); for (const t of ["pointerdown", "pointerup"]) c.dispatchEvent(new PointerEvent(t, { pointerId: 1, pointerType: "mouse", clientX: 720, clientY: 414, bubbles: true })); return 1; })()`);
   await sleep(140); await shot("06_blast_ring_0.14s");
   await sleep(2500); await shot("07_after_blast_2.6s");
-  // "No channels" toggle: regrow, then the demo amputation
-  await ev(`document.querySelector('#childhood [data-child="none"]').click()`);
-  await sleep(3550); await shot("08_no_channels_amputation");
-  await sleep(4000); await shot("09_no_channels_4s_later");
+  // "Controller on": regrow with its own controller, then the big blast (3.6 s after the click)
+  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`);
+  await sleep(1500); await shot("08_controller_on_growing");
+  await sleep(2150); await shot("09_controller_on_blast_0.05s");
+  await sleep(500); await shot("10_controller_on_blast_0.55s");
+  await sleep(1500); await shot("11_controller_on_regrown_2s");
   // transplant
-  await ev(`document.querySelector('#childhood [data-child="random"]').click()`); await sleep(4600);
-  await ev(`document.getElementById("transplantBtn").click()`); await sleep(450); await shot("10_transplant_0.45s");
-  await sleep(1150); await shot("11_transplant_1.6s");
-  await sleep(1300); await shot("12_transplant_2.9s");
-  await sleep(3200); await shot("13_transplant_ended_0.7s_ago");
-  await ev(`document.getElementById("helpBtn").click()`); await sleep(500); await shot("14_help_card");
+  await sleep(2500);
+  await ev(`document.getElementById("transplantBtn").click()`); await sleep(450); await shot("12_transplant_0.45s");
+  await sleep(1150); await shot("13_transplant_1.6s");
+  await sleep(1300); await shot("14_transplant_2.9s");
+  await sleep(3200); await shot("15_transplant_ended_0.7s_ago");
+  await ev(`document.getElementById("helpBtn").click()`); await sleep(500); await shot("16_help_card");
   console.log("err:", JSON.stringify(await ev("window.__err")));
 });
-await session(390, 844, 3, async ({ ev, shot, cdp }) => {
+await session(390, 844, 2, async ({ ev, shot, cdp }) => {
   await cdp("Page.navigate", { url: base + "/index.html" }); await sleep(5500); await shot("20_phone_portrait");
+  await ev(`document.querySelector('#controller [data-ctrl="on"]').click()`); await sleep(3700); await shot("21_phone_blast");
+  await sleep(1500); await shot("22_phone_regrown");
 });
-await session(844, 390, 3, async ({ ev, shot, cdp }) => {
+await session(844, 390, 2, async ({ ev, shot, cdp }) => {
   await cdp("Page.navigate", { url: base + "/index.html" }); await sleep(5500); await shot("21_phone_landscape");
 });
 process.exit(0);

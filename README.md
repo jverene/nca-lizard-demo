@@ -2,15 +2,16 @@
 
 A single static page for the poster of *Channel-Aware Training, Not Closed-Loop
 Control, Drives Robust Regeneration in Neural Cellular Automata*. A lizard that
-is a real neural cellular automaton grows from one cell; visitors wound it, change
-its "childhood", and inject a sibling's controller.
+is a real neural cellular automaton grows from one cell; visitors wound it,
+switch its own evolved controller on and off, and transplant a sibling's
+controller into it.
 
 This repository is the site. There is no build step, no dependency, and no network
 call at runtime.
 
 ```
 index.html         the page: engine, shaders, interface
-nca-weights.js     the paper's trained networks, written by export_weights.py
+nca-weights.js     one trained network and two controller constants, written by export_weights.py
 sw.js              service worker: after the first visit the page loads with no network
 export_weights.py  regenerates nca-weights.js from the paper's checkpoints
 tools/             headless-Chrome checks used while building the page
@@ -54,63 +55,66 @@ damage. Both agree to about 5e-5.
 
 ## The three modes and the paper
 
+One organism is on screen the whole time: defence-study parent s2, a K=3 network
+trained with its three modulator channels present.
+
 | On screen | What it is | Paper finding |
 |---|---|---|
-| **Free play**: move over the lizard to carve, click to blast | The default organism regrows, whatever you do to it | Networks trained with channel exercise regenerate after damage |
-| **Weird childhood**: "Random channels" / "No channels" | Two sibling networks from P1 pair seed 3: the K=3 parent trained with random modulator inputs, and its paired K=0 parent. Toggling regrows the lizard, then cuts the same half away for both; the removed half lingers a moment as a pink ghost and a message says whether it grows back | Robustness comes from training with global signal channels, not from a run-time controller |
-| **Transplant sibling controller** | Recipient `s1` (defence study, K=3) receives donor `s0`'s tonic constant, then a challenge wound | Transferred controllers can be lethal: in the transfer matrix donor `s0` kills recipient `s1` (survival 0.000, final Hamming 0.249); in the single-donor probe it was lethal for 2 of 5 siblings |
+| **Free play**: move over the lizard to carve, click to blast | s2 regrowing, whatever you do to it, controller off (or on, if you switched it on) | A channel-trained parent regenerates after damage |
+| **Controller off / on** | The same lizard. Switching it regrows the lizard with its own evolved controller off (modulation pinned to zero) or on (the controller's tonic constant), then lands the same big blast on both | The paper's closed-loop test. On four of the five parents the controller effect is absent or noise-level; on s2 it is slightly worse (final Hamming 0.018 to 0.021 without it, 0.022 to 0.026 with it) |
+| **Transplant sibling controller** | s3's controller tonic, injected into the same lizard, then a challenge wound | Donor s3 kills recipient s2 in the paper's transfer matrix, in both controller replicas (survival 0.00) |
 
-The toast on transplant ("one transplanted controller killed 2 of the 5 siblings
-it was tried on") is that Table 3 result. The lizard you see collapsing is the
-actual lethal pair from the transfer matrix.
+The transplant toast ("lethal to this lizard in every run") is that matrix cell:
+survival 0.00 in replica e1 and in replica e2.
 
 ## What is real and what is illustrated
 
-**Real:** all three networks and the tonic constant are the paper's checkpoints,
-running their own dynamics. Regeneration in free play, the transplant collapse,
-and the lizard's growth from a single cell are unmodified.
+**Real:** the network and both tonic constants are the paper's checkpoints, and
+everything the lizard does on screen is its own dynamics. Growth from a single
+cell, regeneration after carving and blasts, the lizard's behaviour with its own
+controller, and the tissue growing wild under the sibling's controller are all
+unmodified. Nothing about regeneration is exaggerated.
 
 **Illustrated:**
 
-- The fragile organism's regeneration. `FRAGILE_HEAL` (config block) and `uHeal` /
-  `vigor` in the step shader. The real robust/fragile gap is statistical: in any
-  single run both networks look fine. So once the "No channels" organism is grown,
-  cells it has lost regrow at 0.06% of the paper's rate. An amputated half stays
-  open for about half a minute and is back within about a minute and a half.
-  `1.0` restores the exact paper dynamics.
-- The demo amputation (`CUT_RECT`, `amputate()`): the same half is cut from both
-  childhoods so the comparison is fair at a glance.
-- The transplant choreography: `TX_WOUND` / `TX_WOUND_AT` (in the paper, transfers
-  are scored under a damage regime, so a wound is applied here too), the pacing
-  (`TX_HZ`, `TX_END`), and putting the visitor's own lizard back afterwards.
-- Cosmetic only: the tonic tint, the wave, and the "sick" desaturation (`DISP_FS`,
-  `uTonic` / `uWave` / `uSick`).
+- The controllers are not run. In the paper every evolved controller emits a flat
+  constant, and injecting that constant alone reproduces the controller's transfer
+  outcomes in 46 of 50 matrix cells, so the page injects each controller's realized
+  mean `m_t` as a constant (`D.tonics` in `nca-weights.js`).
+- The transplant choreography: the lizard's state is snapshotted, a clean grown
+  state goes on screen, the donor's tonic is injected, a challenge wound lands
+  (in the paper, transfers are scored under a damage regime), and the visitor's
+  own lizard is put back afterwards. The pacing is `TX_WOUND_AT` / `TX_END`.
+- The demo blast that follows a controller change (`DEMO_BLAST_R`, `DEMO_DELAY`):
+  the same wound for both states, so the comparison is fair at a glance.
+- Cosmetic only: the tint while a tonic is present, the injection wave, and the
+  "sick" desaturation (`DISP_FS`, `uTonic` / `uWave` / `uSick`).
 
 The footnote line ("Interactive illustration: quantitative results in the paper")
 is on screen at all times, and the "?" card says the same.
 
-**Not shown:** the closed-loop controller's own benefit (the aligned-metric result
-in the paper's appendix). There is no honest way to make it visible in a single
-run, so the demo leaves it out rather than fake it.
+**Not shown:** the training effect itself (channel-trained parents against their
+K=0 siblings, 5/5 seeds). It is statistical, so there is no honest way to make it
+visible in one run, and the demo leaves it out rather than fake it.
 
 ## What the page does on its own
 
-- **Attract mode.** After 14 s without input the robust lizard wounds itself every
-  7 s to show regeneration to passers-by. If the last blast has not healed, it
-  regrows from a seed instead of blasting again.
+- **Attract mode.** After 14 s without input the lizard wounds itself every 7 s to
+  show regeneration to passers-by. If the last blast has not healed, it regrows
+  from a seed instead of blasting again.
 - **Watchdogs**, all of which regrow from a single seed with a one-line message:
   wiped out (under 20% of its tissue for 1.6 s, or no living cell at all), overgrown
-  (over 190% for 4 s), and regrew small (the robust organism under 60% for 6 s; the
-  real network sometimes heals into a runt).
-- **Idle reset.** After 90 s without input the page returns to a clean "Random
-  channels" lizard for the next visitor.
+  (over 190% for 4 s), and regrew small (under 60% for 6 s; after very heavy
+  scribbling this network sometimes stays mangled instead of healing).
+- **Idle reset.** After 90 s without input the page returns to a clean lizard with
+  the controller off, for the next visitor.
 
 ## Damage model
 
 The cursor carves a trench whose radius follows its speed (up to 6 cells). A click
-or tap blasts a disc of radius 7 whose core stays clear for 0.1 s. Both were chosen
-from outcome trials, not for looks: the first blast (radius 9, core clear for
-0.45 s) left most lizards as dwarfs. See "Measured".
+or tap blasts a disc of radius 7 whose core stays clear for 0.1 s. Switching the
+controller blasts a disc of radius 10 in the middle of the body. All were chosen
+from outcome trials, not for looks. See "Measured".
 
 ## Regenerating the weights
 
@@ -123,23 +127,32 @@ model class, so it needs the paper repository and its virtualenv:
 ```
 
 It looks for the paper repository at `../neuromodulation`; set
-`NEUROMODULATION_REPO` to point somewhere else. The organism choice
-(`ORGANISMS`, `PAIR`, `DONOR`) is at the top of the script. Pair 3 sits on the
-paper's median corrected-protocol gap, so the demo shows a typical pair rather
-than the most dramatic one. Pair 1 is deliberately avoided: its K=0 parent never
-grows from the seed at all.
+`NEUROMODULATION_REPO` to point somewhere else. The choice of parent and
+controllers is at the top of the script (`PARENT`, `TONICS`).
+
+`s2` was chosen from the five defence-study parents, the only organisms with
+evolved controllers. In a 30 s scripted watch after one click blast it returned
+to 99 to 107% of its normal tissue and stayed there, controller off or on. The
+others drift: s0 and s4 keep swelling (120 to 190%), s1 overgrows after a trench,
+and s3 shrinks to about half and has to be restarted. Donor s3 replica e2 is
+shown because its constant sent the tissue growing wild in 6 of 6 scripted runs
+of the transplant sequence (replica e1: 5 of 6).
 
 ## Developer switches
 
 | URL flag | Effect |
 |---|---|
-| `?debug=1` | Small HUD: fps, steps/s, vital sign, organism |
+| `?debug=1` | Small HUD: fps, steps/s, vital sign, controller state |
 | `?manual=1` | No animation loop. Drive time yourself: `__demo.advance(seconds)` |
 | `?tick=1` | Timer-driven loop instead of `requestAnimationFrame` |
 | `?verify=1` | GPU check against `verify_ref.json` (from `export_weights.py --browser-ref PATH`) |
 | `?tex=1` | Weights as textures instead of shader constants (the automatic fallback) |
 | `?dpr=`, `?maxsteps=`, `?dtcap=` | Override the resolution cap and the loop's stall limits |
 | `?blast=`, `?hold=`, `?lmax=`, `?l0=` | Override blast radius, blast hold, and the trench's radius limits |
+| `?demoblast=` | Radius of the blast that follows a controller change |
+
+Keys: `R` reset, `T` transplant, `C` switch the controller, `G` grid, `Esc` close
+the card.
 
 `performance.getEntriesByType("mark")` lists the startup timeline (`nca:script`,
 `nca:linked`, `nca:compiled`, `nca:first-loop`, `nca:home`).
@@ -148,22 +161,28 @@ grows from the seed at all.
 
 Chrome, Apple M3, headless with the real GPU, fresh profile each time:
 
-- First frame 0.33 to 0.39 s after navigation; the three background lizards are ready by 3.4 s.
-- 60 fps, 60 sim steps/s, 99th-percentile frame time 16.8 ms. Same during a
-  transplant (120 steps/s), during frantic scribbling, and from a phone at 390x844 @3x
-  up to a capped 1440p desktop. One frame costs about 1.6 ms of a 16.7 ms budget at 2x.
-- With the network cut, a repeat visit loads from cache in 0.12 s.
+- First frame 0.15 to 0.28 s after navigation; the background home state is ready
+  by 1.1 s.
+- 60 fps and 60 sim steps/s, 99th-percentile frame time 16.8 ms, no frame over
+  20 ms: at 1440x900 @2x, on a phone at 390x844 @3x, at 2560x1440, during a
+  transplant (120 steps/s), and during frantic scribbling.
+- With the network cut, a repeat visit loads from the service worker cache and
+  runs its first frame at 0.09 s.
 
-Healing outcomes for the robust lizard, twelve scripted trials per wound, counting
-a lizard healed when it is back to at least 93% of its full size:
+Healing outcomes for the lizard, twelve scripted trials per wound, counting a
+lizard healed when it is back to at least 93% of its full size:
 
-| Wound | radius 9, 0.45 s hold | radius 7, 0.1 s hold (shipped) |
+| Wound | Controller off | Controller on |
 |---|---|---|
-| one blast | 1/12 | 12/12 |
-| two blasts | 3/12 | 12/12 |
-| dragged trench, then a blast | 5/12 | 12/12 |
-| thirty quick strokes | 11/12 | 12/12 and 11/12 on two runs |
-| touch drag, then a tap | 2/12 | 12/12 |
+| one blast | 12/12 | 12/12 |
+| two blasts | 12/12 | 12/12 |
+| dragged trench, then a blast | 12/12 | 12/12 |
+| touch drag, then a tap | 12/12 | 12/12 |
+| thirty quick strokes | 3/12 after 10 s, 11/12 after 20 s | 10/12 after 10 s, 12/12 after 20 s |
+
+The demo blast (radius 10): the hole is closed again within about one second in
+both states, 6 of 6 scripted runs each, and the lizard then sits at 96 to 124% of
+its normal size.
 
 Unattended for four minutes with self-wounding every 7 s, the lizard healed each
 time; the only restarts were the two scheduled idle resets.
@@ -178,12 +197,11 @@ example on port 8765, then run from `tools/`:
 |---|---|
 | `node perf.mjs http://127.0.0.1:8765/index.html?debug=1 8 idle` | Startup marks and frame pacing; last two arguments: `idle`, `transplant`, or `scribble`, then width, height, DPR |
 | `node offline.mjs http://127.0.0.1:8765` | First visit, second visit, then a load with the network cut |
-| `node realtime.mjs http://127.0.0.1:8765` | Wall-clock vital sign through transplant, toggle, and scribble |
-| `node realtime2.mjs` | Wall-clock healing timeline for trench and blasts |
-| `node battery.mjs http://127.0.0.1:8765 "" "label"` | Healing outcomes, twelve trials per wound; the second argument is a URL query, for example `"hold=0.45&blast=9"` |
+| `node realtime.mjs http://127.0.0.1:8765` | Wall-clock vital sign through a transplant, a controller switch, and scribbling |
+| `node realtime2.mjs` | Wall-clock healing timeline for a trench and blasts |
+| `node battery.mjs http://127.0.0.1:8765 "" "label" [on]` | Healing outcomes, twelve trials per wound; the second argument is a URL query (for example `"hold=0.45&blast=9"`), `on` runs with the controller on |
 | `node idletest.mjs http://127.0.0.1:8765 "" "label"` | Four minutes unattended |
 | `node func.mjs http://127.0.0.1:8765` | Functional suite on the scripted clock, including `?verify=1` |
-| `node fragile.mjs http://127.0.0.1:8765` | How long the fragile lizard's amputation stays open |
 | `node stepcost.mjs http://127.0.0.1:8765/index.html?manual=1` | GPU cost per step and per frame |
 | `node shots.mjs http://127.0.0.1:8765` | Screenshots of the main states into `tools/shots/` |
 
@@ -193,8 +211,8 @@ example on port 8765, then run from `tools/`:
 ## Notes for reading the page
 
 - Two worlds of ping-pong textures: `live` is the lizard on screen; `bg` grows the
-  "home" states (each organism's settled lizard) a few steps per frame so startup
-  does not wait on them. `ensureHome()` finishes one on demand.
+  "home" state (the organism's settled lizard) a few steps per frame so startup
+  does not wait on it. `ensureHome()` finishes it on demand.
 - `readVital()` counts living cells against the home state. Everything the page
   decides (sick look, watchdogs, camera, attract mode) reads that one number.
 - The paper's hard regime, survival metric, and transfer protocol live in the

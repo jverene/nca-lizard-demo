@@ -59,21 +59,23 @@ try {
       else c.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientX: x + 40, clientY: y + 30, bubbles: true })); }, 16); return 1; })()`);
   }
   const m0 = await evaluate("window.__demo.S.stepsSinceSeed");
+  const t0 = await evaluate("performance.now()");
   await sleep(secs * 1000);
   const fin = await evaluate(`(() => { const S = window.__demo.S; return { steps: S.stepsSinceSeed, vital: +S.vital.toFixed(2), frames: window.__ft.length,
-      hud: document.getElementById("dbg").textContent, err: window.__err }; })()`);
+      hud: document.getElementById("dbg").textContent, err: window.__err, stop: performance.now() }; })()`);
   if (scenario === "scribble") await evaluate("clearInterval(window.__scrib)");
   out.stepsPerSec = +((fin.steps - m0) / secs).toFixed(1);
   out.vital = fin.vital; out.err = fin.err || out.env.err;
   out.marksEnd = await evaluate("Object.fromEntries(performance.getEntriesByType('mark').filter((m) => m.name.startsWith('nca:')).map((m) => [m.name.replace('nca:', ''), Math.round(m.startTime)]))");
   const ft = await evaluate("window.__ft");
-  const iv = ft.slice(3).map((t, i) => t - ft[i + 2]);   // the first timestamps after installation are not wall-clock
+  const inWindow = ft.filter((t) => t <= fin.stop);      // only frames inside the measured window: the harness reads the page after it
+  const iv = inWindow.slice(3).map((t, i) => t - inWindow[i + 2]);   // the first timestamps after installation are not wall-clock
+  out.longFrames = iv.map((x, i) => [Math.round((inWindow[i + 3] - t0) / 100) / 10, Math.round(x)]).filter((q) => q[1] > 20);   // [seconds into the window, ms]
   iv.sort((a, b) => a - b);
   const q = (p) => +iv[Math.min(iv.length - 1, Math.floor(p * iv.length))].toFixed(2);
-  out.frames = fin.frames; out.fps = +(iv.filter((x) => x > 0.5).length / secs).toFixed(1);
+  out.frames = inWindow.length; out.fps = +(iv.filter((x) => x > 0.5).length / secs).toFixed(1);
   out.frameMs = { median: q(0.5), p95: q(0.95), p99: q(0.99), max: +iv[iv.length - 1].toFixed(1) };
   out.over = { "20ms": iv.filter((x) => x > 20).length, "34ms": iv.filter((x) => x > 34).length, "100ms": iv.filter((x) => x > 100).length };
-  out.longFrames = iv.map((x, i) => [Math.round((ft[i + 3] - ft[2]) / 100) / 10, Math.round(x)]).filter((q) => q[1] > 20);   // [seconds into the run, ms]
 } catch (e) { out.error = String(e && e.message || e); }
 ws.close(); chrome.kill("SIGKILL");
 console.log(JSON.stringify(out));
