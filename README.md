@@ -3,8 +3,8 @@
 A single static page for the poster of *Channel-Aware Training, Not Closed-Loop
 Control, Drives Robust Regeneration in Neural Cellular Automata*. A lizard that
 is a real neural cellular automaton grows from one cell; visitors wound it,
-switch its own evolved controller on and off, and transplant a sibling's
-controller into it.
+switch its own evolved controller on and off, test a big blast, and transplant
+a sibling's controller into it.
 
 This repository is the site. There is no build step, no dependency, and no network
 call at runtime.
@@ -61,7 +61,8 @@ trained with its three modulator channels present.
 | On screen | What it is | Paper finding |
 |---|---|---|
 | **Free play**: move over the lizard to carve, click to blast | s2 regrowing, whatever you do to it, controller off (or on, if you switched it on) | A channel-trained parent regenerates after damage |
-| **Controller off / on** | The same lizard. Switching it regrows the lizard with its own evolved controller off (modulation pinned to zero) or on (the controller's tonic constant), then lands the same big blast on both | The paper's closed-loop test. On four of the five parents the controller effect is absent or noise-level; on s2 it is slightly worse (final Hamming 0.018 to 0.021 without it, 0.022 to 0.026 with it) |
+| **Controller off / on** | A live switch on the lizard in front of you: off pins modulation to zero, on injects its own evolved controller's tonic constant. Nothing else happens until you wound it | The paper's closed-loop test. On four of the five parents the controller effect is absent or noise-level; on s2 it is slightly worse (final Hamming 0.018 to 0.021 without it, 0.022 to 0.026 with it) |
+| **Test big blast** | One blast in the middle of the body, when you press it. Every press starts from the same fresh grown lizard, so the test can be repeated | It grows back the same with the controller off or on |
 | **Transplant sibling controller** | s3's controller tonic, injected into the same lizard, then a challenge wound | Donor s3 kills recipient s2 in the paper's transfer matrix, in both controller replicas (survival 0.00) |
 
 The transplant toast ("lethal to this lizard in every run") is that matrix cell:
@@ -85,8 +86,11 @@ unmodified. Nothing about regeneration is exaggerated.
   state goes on screen, the donor's tonic is injected, a challenge wound lands
   (in the paper, transfers are scored under a damage regime), and the visitor's
   own lizard is put back afterwards. The pacing is `TX_WOUND_AT` / `TX_END`.
-- The demo blast that follows a controller change (`DEMO_BLAST_R`, `DEMO_DELAY`):
-  the same wound for both states, so the comparison is fair at a glance.
+- The big blast (`BIG_BLAST_R`): the same wound every time, and each press puts
+  a fresh grown lizard on screen first. That is what the paper does (every
+  condition starts from one shared state) and it keeps the test repeatable:
+  under wound after wound this network builds up tissue, and a second blast on
+  the same lizard would only show a swollen one.
 - Cosmetic only: the tint while a tonic is present, the injection wave, and the
   "sick" desaturation (`DISP_FS`, `uTonic` / `uWave` / `uSick`).
 
@@ -112,9 +116,10 @@ visible in one run, and the demo leaves it out rather than fake it.
 ## Damage model
 
 The cursor carves a trench whose radius follows its speed (up to 6 cells). A click
-or tap blasts a disc of radius 7 whose core stays clear for 0.1 s. Switching the
-controller blasts a disc of radius 10 in the middle of the body. All were chosen
-from outcome trials, not for looks. See "Measured".
+or tap blasts a disc of radius 7 whose core stays clear for 0.1 s. "Test big
+blast" puts a fresh grown lizard on screen and blasts a disc of radius 10 in the
+middle of its body. All were chosen from outcome trials, not for looks. See
+"Measured".
 
 ## Regenerating the weights
 
@@ -149,10 +154,10 @@ of the transplant sequence (replica e1: 5 of 6).
 | `?tex=1` | Weights as textures instead of shader constants (the automatic fallback) |
 | `?dpr=`, `?maxsteps=`, `?dtcap=` | Override the resolution cap and the loop's stall limits |
 | `?blast=`, `?hold=`, `?lmax=`, `?l0=` | Override blast radius, blast hold, and the trench's radius limits |
-| `?demoblast=` | Radius of the blast that follows a controller change |
+| `?bigblast=` | Radius of "Test big blast" |
 
-Keys: `R` reset, `T` transplant, `C` switch the controller, `G` grid, `Esc` close
-the card.
+Keys: `R` reset, `T` transplant, `C` switch the controller, `B` big blast, `G`
+grid, `Esc` close the card.
 
 `performance.getEntriesByType("mark")` lists the startup timeline (`nca:script`,
 `nca:linked`, `nca:compiled`, `nca:first-loop`, `nca:home`).
@@ -161,7 +166,7 @@ the card.
 
 Chrome, Apple M3, headless with the real GPU, fresh profile each time:
 
-- First frame 0.15 to 0.28 s after navigation; the background home state is ready
+- First frame 0.15 to 0.32 s after navigation; the background home state is ready
   by 1.1 s.
 - 60 fps and 60 sim steps/s, 99th-percentile frame time 16.8 ms, no frame over
   20 ms: at 1440x900 @2x, on a phone at 390x844 @3x, at 2560x1440, during a
@@ -180,9 +185,11 @@ lizard healed when it is back to at least 93% of its full size:
 | touch drag, then a tap | 12/12 | 12/12 |
 | thirty quick strokes | 3/12 after 10 s, 11/12 after 20 s | 10/12 after 10 s, 12/12 after 20 s |
 
-The demo blast (radius 10): the hole is closed again within about one second in
-both states, 6 of 6 scripted runs each, and the lizard then sits at 96 to 124% of
-its normal size.
+"Test big blast" (radius 10, each press from a fresh lizard): the tissue dips to
+about 60% and is back above 95% within a second. Pressed six times in a row, one
+to three seconds apart, five runs at each spacing with the controller off and
+five with it on, the lizard stayed between 86 and 139% of its normal size and no
+watchdog restarted it.
 
 Unattended for four minutes with self-wounding every 7 s, the lizard healed each
 time; the only restarts were the two scheduled idle resets.
