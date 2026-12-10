@@ -2,15 +2,13 @@
 """Export the paper's trained networks into the live demo's weight file.
 
 Writes nca-weights.js next to itself (``window.NCA_DEMO``) from the paper's own
-checkpoints:
+checkpoints. One organism carries the whole demo:
 
-  organisms.random    P1 pair, K=3 parent trained with random modulator inputs
-                      (mod_noise)       -> toggle state "random channels"
-  organisms.none      the same pair's K=0 sibling (no modulator channels)
-                                        -> toggle state "no channels"
-  organisms.sibling   a defence-study K=3 parent; transplant.recipient is this
-                      one and transplant.tonic is a sibling controller's
-                      recorded output (realized mean m_t)  -> "transplant"
+  organisms.lizard   a defence-study K=3 parent          -> the lizard on screen
+  tonics.own         its own evolved controller's recorded output (realized
+                     mean m_t)                           -> toggle "Controller on"
+  tonics.donor       a sibling controller's recorded output (realized mean m_t)
+                                                         -> "Transplant sibling controller"
 
 Before writing anything it checks the exported arrays against the paper's own
 model class (src.nca.GrowingNCA, one deterministic step), so the web port
@@ -35,9 +33,10 @@ per-cell perceptions.
 
 The step the page runs for these networks is CAX's NCAUpdate exactly (update
 scaled by 1/(1-rate) on firing cells; alive mask = pre AND post 3x3 max-pool;
-zero-padded borders, realised as a torus with a cleared 2-cell frame). The only
-non-paper behaviour in the demo is the illustrative "regeneration strength"
-knob, which lives in the page, not in this file.
+zero-padded borders, realised as a torus with a cleared 2-cell frame). The
+controllers are not run: every controller in the paper emits a flat constant,
+and injecting that constant alone reproduces the controller's transfer outcomes
+in 46 of 50 matrix cells, so the page injects realized mean m_t values.
 """
 
 import argparse
@@ -55,29 +54,28 @@ ROOT = Path(os.environ.get("NEUROMODULATION_REPO", HERE.parent / "neuromodulatio
 sys.path.insert(0, str(ROOT))                      # for `from src.nca import ...`
 OUT = HERE / "nca-weights.js"
 
-P1 = ROOT / "experiment_results" / "20261012_p1_p1b" / "parents"
 DEF = ROOT / "results_local" / "per_parent_20260817" / "parents"
 DEFENSE = ROOT / "experiment_results" / "20260818_evoseed_defense"
 
 # ---------------------------------------------------------------- selection ---
-# Which networks the demo shows. PAIR is the P1 seed pair: both parents grow a
-# clean lizard from the seed and the pair sits on the paper's median
-# corrected-protocol gap (experiment_results/20261012_p1_p1b/ANALYSIS.md,
-# 0.0121), so the demo is representative rather than the most dramatic pair.
-# (Pair s1 is avoided on purpose: its K=0 parent never grows from the seed.)
-PAIR = 3
+# Which parent the demo shows. It has to be one of the five defence-study
+# parents, the only organisms with evolved controllers. s2 was chosen from
+# outcome trials in the page: after a blast or a trench it returns to its
+# normal size and stays there, with its controller off or on, where the others
+# swell or shrink.
+PARENT = "s2"
 ORGANISMS = {
-    "random": dict(path=P1 / f"p1_k3n_s{PAIR}.pkl", mod=3,
-                   label=f"P1 seed {PAIR}: K=3 parent, random modulator inputs during training"),
-    "none": dict(path=P1 / f"p1_k0_s{PAIR}.pkl", mod=0,
-                 label=f"P1 seed {PAIR}: paired K=0 parent (no modulator channels)"),
-    "sibling": dict(path=DEF / "k3_s1.pkl", mod=3,
-                    label="defence-study parent s1 (K=3, channels silent during training)"),
+    "lizard": dict(path=DEF / f"k3_{PARENT}.pkl", mod=3,
+                   label=f"defence-study parent {PARENT} (K=3, channels silent during training)"),
 }
-# Donor s0's controller, replica e1: its realized mean m_t. In the paper this
-# donor's controller penalised all five siblings and was lethal on s1
-# (paper Table 3; transfer matrix donor s0 -> recipient s1).
-DONOR = dict(parent="s0", replica="e1", series=DEFENSE / "defense_s0_e1" / "m_series.csv")
+# Each controller's realized mean m_t. Donor s3's controller is lethal on
+# recipient s2 in the paper's transfer matrix, in both replicas (survival 0.00).
+# Replica e2 is the one shown: its constant sent the tissue growing wild in
+# 6 of 6 scripted runs of the page's transplant sequence (e1: 5 of 6).
+TONICS = {
+    "own": DEFENSE / f"defense_{PARENT}_e1" / "m_series.csv",
+    "donor": DEFENSE / "defense_s3_e2" / "m_series.csv",
+}
 
 CH, HID, N = 16, 128, 96
 TOL_STEP = 2e-4       # max |diff| allowed on one deterministic step
@@ -160,7 +158,7 @@ def damage_keep(spec: dict | None) -> np.ndarray:
 
 
 def web_step(e: dict, x: np.ndarray, m: np.ndarray, fire: np.ndarray, scale: float,
-             spec: dict | None = None, border: int = 0, heal: float = 1.0) -> np.ndarray:
+             spec: dict | None = None, border: int = 0) -> np.ndarray:
     """Mirror of the page's two shader passes. x: (16, H, W) web layout, alpha = x[3]."""
     H, W = x.shape[1:]
     xp = np.pad(x, ((0, 0), (1, 1), (1, 1)))
@@ -177,8 +175,7 @@ def web_step(e: dict, x: np.ndarray, m: np.ndarray, fire: np.ndarray, scale: flo
     wm = np.asarray(e["wm"], np.float64).reshape(HID, e["mod"]) if e["mod"] else np.zeros((HID, 0))
     h = np.maximum(w1 @ P + (wm @ np.asarray(m, np.float64))[:, None] + np.asarray(e["b1"])[:, None], 0.0)
     dx = (np.asarray(e["w2"], np.float64).reshape(CH, HID) @ h + np.asarray(e["b2"])[:, None]).reshape(CH, H, W)
-    vigor = np.where(x[3] >= 0.1, 1.0, heal)        # illustrative knob: 1.0 = untouched dynamics
-    new = x + scale * fire[None] * vigor[None] * dx
+    new = x + scale * fire[None] * dx
     a_old, a_new = x[3], new[3]
 
     def pool3(a):
@@ -266,7 +263,7 @@ def main() -> None:
 
     paper = {n: load_paper(o["path"]) for n, o in ORGANISMS.items()}
     exported = {n: to_web(p) for n, p in paper.items()}
-    tonic = load_tonic(DONOR["series"])
+    tonics = {k: load_tonic(v) for k, v in TONICS.items()}
 
     print("checking exported arrays against src.nca.GrowingNCA (one deterministic step)")
     for n in ORGANISMS:
@@ -277,16 +274,15 @@ def main() -> None:
         return
 
     data = {
-        "meta": {"source": "neuromodulation paper checkpoints, via live_demo/export_weights.py",
-                 "pair": PAIR, "labels": {n: o["label"] for n, o in ORGANISMS.items()}},
+        "meta": {"source": "neuromodulation paper checkpoints, via export_weights.py",
+                 "labels": {n: o["label"] for n, o in ORGANISMS.items()}},
         "organisms": exported,
-        "transplant": {"recipient": "sibling", "tonic": tonic,
-                       "donor": f"defence-study parent {DONOR['parent']}, controller replica {DONOR['replica']}"},
+        "tonics": tonics,
     }
     OUT.write_text("window.NCA_DEMO = " + json.dumps(data, separators=(",", ":")) + ";\n")
     k = sum(len(v) for o in exported.values() for v in o.values() if isinstance(v, list))
     print(f"wrote {OUT.relative_to(HERE)}: {OUT.stat().st_size / 1024:.0f} KB, {k} weights, "
-          f"tonic {[round(t, 5) for t in tonic]}")
+          f"tonics { {k: [round(t, 5) for t in v] for k, v in tonics.items()} }")
 
 
 if __name__ == "__main__":

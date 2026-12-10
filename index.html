@@ -33,7 +33,7 @@
   .seg { position:relative; display:flex; padding:4px; }
   .seg .thumb { position:absolute; top:4px; bottom:4px; left:4px; width:calc(50% - 4px); border-radius:999px;
          background:var(--ink); transition:transform .3s cubic-bezier(.2,.8,.2,1); }
-  .seg[data-state="random"] .thumb { transform:translateX(100%); }
+  .seg[data-state="on"] .thumb { transform:translateX(100%); }
   .seg button { position:relative; flex:1 1 0; display:flex; align-items:center; justify-content:center; gap:8px;
          height:46px; padding:0 16px; border:0; border-radius:999px; background:transparent; color:var(--dim);
          font:600 15px/1 var(--mono); white-space:nowrap; cursor:pointer; transition:color .25s; }
@@ -105,20 +105,20 @@
   <div id="toast" role="status" aria-live="polite"></div>
 
   <div class="bar">
-    <div class="seg" id="childhood" role="group" aria-label="Weird childhood" data-state="random">
+    <div class="seg" id="controller" role="group" aria-label="Its own evolved controller" data-state="off">
       <span class="thumb" aria-hidden="true"></span>
-      <button type="button" data-child="none" aria-pressed="false">
+      <button type="button" data-ctrl="off" aria-pressed="true">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6.6 7.6a4.8 4.8 0 0 0 0 6.8M13.4 7.6a4.8 4.8 0 0 1 0 6.8"/>
           <path d="M3.9 4.9a8.8 8.8 0 0 0 0 10.2M16.1 4.9a8.8 8.8 0 0 1 0 10.2"/>
           <path d="M3.5 16.5 16.5 3.5"/>
-        </svg>No channels</button>
-      <button type="button" data-child="random" aria-pressed="true">
+        </svg>Controller off</button>
+      <button type="button" data-ctrl="on" aria-pressed="false">
         <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6.6 7.6a4.8 4.8 0 0 0 0 6.8M13.4 7.6a4.8 4.8 0 0 1 0 6.8"/>
           <path d="M3.9 4.9a8.8 8.8 0 0 0 0 10.2M16.1 4.9a8.8 8.8 0 0 1 0 10.2"/>
           <circle cx="10" cy="11" r="1.5" fill="currentColor" stroke="none"/>
-        </svg>Random channels</button>
+        </svg>Controller on</button>
     </div>
     <div class="row">
       <button type="button" id="transplantBtn" class="pill">
@@ -138,8 +138,8 @@
       <button type="button" class="x" id="helpClose" aria-label="Close">&#10005;</button>
       <h2 id="helpTitle">What is this?</h2>
       <p>This lizard is a real neural cellular automaton from the paper: it grew from a single cell, and every cell runs the same small trained network using only its neighbours.</p>
-      <p>Networks that grew up with global signal channels, even random ones, regenerate better after damage than siblings trained without them, so robustness comes from development, not from a controller. The demo exaggerates that gap so you can see it.</p>
-      <p>But each animal's signals are its own: a sibling's tonic constant, injected here, can send its tissue growing out of control.</p>
+      <p>It was trained with global signal channels, and that training is what lets it regrow. Switching its own evolved controller on changes little.</p>
+      <p>But each animal's signals are its own: a controller transplanted from a sibling can kill the animal that receives it.</p>
       <p class="note">Interactive illustration: quantitative results in the paper.</p>
       <div class="qr">
         <div class="qrBox" id="qrBox">QR<br>paper</div>
@@ -177,22 +177,20 @@ const TX_HZ         = 120;     // a transplant runs the clock faster: more drama
 const MAX_STEPS     = Q.maxsteps ? parseInt(Q.maxsteps) : 8;   // steps one frame may run after a stall
 const DT_CAP        = Q.dtcap ? parseFloat(Q.dtcap) : 0.1;      // seconds of wall time one frame may make up
 const GROWN_STEPS   = 170;     // seed -> lizard; from here on the organism counts as grown
-const FRAGILE_HEAL  = 0.0006;  // ILLUSTRATION: regrowth strength of the "no channels" organism once grown (1 = paper dynamics)
 const BLAST_R       = Q.blast ? parseFloat(Q.blast) : 7;      // click / tap blast radius, in cells
-                           // 7 cells with a 0.1 s hold was chosen from outcome trials: the lizard heals
-                           // fully 12/12 after one blast, two blasts, a trench, or a touch drag. The first
-                           // version (radius 9 held for 0.45 s) left a dwarf in most trials.
 const BLAST_HOLD    = Q.hold ? parseFloat(Q.hold) : 0.1;     // seconds a blast keeps its core clear before healing may start
 const BLAST_RING    = 1.3;     // seconds the blast ring animation lives
-const DEMO_DELAY    = 0.6;     // seconds after regrowth before the childhood demo amputates
-const CUT_HOLD      = 0.35;    // seconds the amputation stays carved
+const DEMO_DELAY    = 0.8;     // seconds after regrowth before the demo blast that follows a controller change
+const DEMO_BLAST_R  = Q.demoblast ? parseFloat(Q.demoblast) : 10;   // its radius in cells (a click blast is 7)
+const GHOST_SOLID   = 0.5;     // seconds the blasted-away tissue stays visible as a ghost, then...
+const GHOST_FADE    = 0.9;     // ...seconds it takes to fade out
 const TX_WOUND_AT   = 0.9;     // seconds after injection when the challenge wound lands
 const TX_END        = 4.3;     // seconds after injection when the transplant sequence ends
 const ATTRACT_IDLE  = 14;      // seconds of stillness before the lizard starts wounding itself
 const ATTRACT_EVERY = 7;       // seconds between attract blasts
 const IDLE_RESET    = 90;      // seconds of stillness before the clean-state reset
 const DEAD_VITAL    = 0.2;     // below this fraction of its healthy tissue an organism counts as dead (a remnant this small never comes back)
-const SMALL_VITAL   = 0.6;     // the robust organism below this for SMALL_SECS has regrown stunted
+const SMALL_VITAL   = 0.6;     // the organism below this for SMALL_SECS has regrown stunted
 const SMALL_SECS    = 6;
 const BLOB_VITAL    = 1.9;     // above this fraction it has overgrown into junk
 const FIT_CELLS     = 54;      // the 40-cell lizard plus margin, fitted to the short side of the window
@@ -279,7 +277,6 @@ uniform vec2  uWorld;
 uniform float uFrame;
 uniform float uFire;
 uniform float uFireScale;
-uniform float uHeal;     // illustrative regeneration strength for empty cells (1 = paper dynamics)
 uniform vec3  uMod;      // modulator level, the same in every cell (K=3 organisms only)
 layout(location=0) out vec4 o0;
 layout(location=1) out vec4 o1;
@@ -343,10 +340,7 @@ void main(){
   // NB: the seed must be non-integer per step, fract(x + int) == fract(x),
   // an integer frame counter would freeze the same fire mask forever
   float fire = step(hash(cf, uFrame * 0.317 + 0.71), uFire);
-  // ILLUSTRATION knob: an empty cell that is about to be filled regrows at
-  // strength uHeal. uHeal = 1 is the untouched paper dynamics.
-  float vigor = mix(uHeal, 1.0, step(0.1, n0[4].a));
-  float g = uFireScale * fire * vigor;
+  float g = uFireScale * fire;
   vec4 s0=n0[4], s1=n1[4], s2=n2[4], s3=n3[4];
   s0 += g*vec4(dx16[0],dx16[1],dx16[2],dx16[3]);
   s1 += g*vec4(dx16[4],dx16[5],dx16[6],dx16[7]);
@@ -416,7 +410,7 @@ void main(){
 const DISP_FS = `#version 300 es
 precision highp float;
 uniform sampler2D uS0;
-uniform sampler2D uGhost;     // the state just before an amputation: removed tissue lingers as a ghost
+uniform sampler2D uGhost;     // the state just before the demo blast
 uniform vec2  uWorld;
 uniform vec2  uRes;
 uniform vec2  uViewOff;     // world origin, device px
@@ -425,10 +419,9 @@ uniform vec2  uMouse;
 uniform float uLesion;
 uniform float uBrush;       // brush ring radius, 0 = hidden
 uniform vec4  uBlast[${NB}];            // x, y, radius, age (0 = no ring)
-uniform vec4  uCut;
-uniform float uCutStr;
+uniform float uGhostStr;    // tissue removed by the demo blast shows as a ghost while this is above zero
 uniform vec4  uWave;        // tonic wave: x, y (device px), radius, strength
-uniform float uTonic;       // a sibling's tonic is present
+uniform float uTonic;       // a controller's tonic is present: its own (soft) or a sibling's (full)
 uniform float uSick;        // the organism is in bad shape
 uniform float uGridOn;
 out vec4 outC;
@@ -478,18 +471,13 @@ void main(){
   for(int i=0;i<${NB};i++){
     if(uBlast[i].w>0.){
       float d = length(tdist(wx,uBlast[i].xy));
-      float glow = exp(-abs(d-uBlast[i].w*75.)*0.7) * exp(-uBlast[i].w*2.0);
+      float glow = exp(-abs(d-uBlast[i].w*(35.+uBlast[i].z*6.))*0.7) * exp(-uBlast[i].w*2.0);   // the ring outruns a bigger blast
       col = mix(col, teal, glow*0.5);
     }
   }
-  if(uCutStr>0.){
-    // the amputation: the removed tissue lingers as a fading ghost, with a bright edge along the cut
-    float ga = inside ? texture(uGhost, (wc+0.5)/uWorld).a : 0.;
-    float fx = step(uCut.x, wx.x)*(1.-step(uCut.z, wx.x));
-    float fy = smoothstep(uCut.y-1.2, uCut.y+0.6, wx.y)*(1.-smoothstep(uCut.w-0.6, uCut.w+1.2, wx.y));
-    col = mix(col, vec3(0.96,0.47,0.42), step(0.1, ga)*(1.-a)*fx*fy*0.62*uCutStr);
-    col = mix(col, vec3(0.88,0.16,0.12), exp(-abs(wx.x-uCut.z)*1.8)*fy*0.85*uCutStr);
-  }
+  // after the demo blast the tissue that was there lingers as a ghost, wherever nothing has regrown
+  float ga = uGhostStr > 0. ? (inside ? texture(uGhost, (wc+0.5)/uWorld).a : 0.) : 0.;
+  col = mix(col, vec3(0.96,0.47,0.42), step(0.1, ga)*(1.-a)*0.62*uGhostStr);
   if(uLesion>0.){
     col = mix(col, vec3(0.78,0.84,0.82), exp(-length(tdist(wx,uMouse))*0.5)*0.5);
   }
@@ -571,7 +559,7 @@ function buildStep(w) {
     s.baked = false;
     s.p = prog(VS, makeStepFS(false, w));
   }
-  for (const n of ["uS0","uS1","uS2","uS3","uW1","uW2","uWorld","uFrame","uFire","uFireScale","uHeal","uMod"])
+  for (const n of ["uS0","uS1","uS2","uS3","uW1","uW2","uWorld","uFrame","uFire","uFireScale","uMod"])
     s.u[n] = U(s.p, n);
   gl.useProgram(s.p);
   for (let i = 0; i < 4; i++) gl.uniform1i(s.u["uS"+i], i);
@@ -600,7 +588,7 @@ gl.uniform1f(mu.uPad, PAD);
 
 const dispP = prog(VS, DISP_FS);
 const du = {};
-for (const n of ["uS0","uWorld","uRes","uViewOff","uViewScale","uMouse","uLesion","uBrush","uBlast","uCut","uCutStr",
+for (const n of ["uS0","uWorld","uRes","uViewOff","uViewScale","uMouse","uLesion","uBrush","uBlast","uGhostStr",
                  "uWave","uTonic","uSick","uGridOn","uGhost"]) du[n] = U(dispP, n);
 gl.useProgram(dispP);
 gl.uniform1i(du.uS0, 0);
@@ -612,7 +600,7 @@ window.__baked = Object.values(org).map(o => o.baked);
 
 // ---------------------------------------------------------------- state ---
 const zeros = new Float32Array(WW * WH * 4);
-const ghostTex = mkTex();                              // the lizard as it was just before an amputation
+const ghostTex = mkTex();                              // the lizard as it was just before the demo blast
 const seedArr = new Float32Array(WW * WH * 4);
 seedArr[(SEED[1] * WW + SEED[0]) * 4 + 3] = 1.0;      // alpha only, as utils.make_seed
 const live = mkWorld(), bg = mkWorld();
@@ -646,9 +634,9 @@ const NB4 = NB * 4;
 const blastMask = new Float32Array(NB4);            // (x, y, radius, active) for the mask pass
 const blastDisp = new Float32Array(NB4);            // (x, y, radius, age) for the ring animation
 const blasts = Array.from({ length: NB }, () => ({ x: 0, y: 0, r: 0, t0: -1e9 }));
-const cutU = new Float32Array(4);                   // x0, y0, x1, y1 of an amputated rectangle
+const cutU = new Float32Array(4);                   // x0, y0, x1, y1 of a cut rectangle (only the ?verify=1 check sets it)
 const noBlasts = new Float32Array(NB4), noCut = new Float32Array(4);
-let heal = 1, mod = [0, 0, 0], tonic = 0, sick = 0, lesion = 0, gridOn = 1;
+let mod = [0, 0, 0], tonic = 0, sick = 0, lesion = 0, gridOn = 1;
 let vClock = 0;                                        // ?manual=1 (dev): scripted clock
 const now = () => (Q.manual ? vClock : performance.now() / 1000);
 
@@ -679,7 +667,6 @@ function stepOrg(o, fx, w = live) {
   if (!o.baked) { bindTex(4, o.texW1, o.u.uW1); bindTex(5, o.texW2, o.u.uW2); }
   gl.uniform1f(o.u.uFrame, frame);
   if (fx) { gl.uniform1f(o.u.uFire, fx.fire); gl.uniform1f(o.u.uFireScale, fx.fireScale); }
-  gl.uniform1f(o.u.uHeal, fx ? 1 : heal);
   if (o.mod) gl.uniform3f(o.u.uMod, fx ? 0 : mod[0], fx ? 0 : mod[1], fx ? 0 : mod[2]);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -783,15 +770,13 @@ canvas.addEventListener("pointerleave", (e) => {
 
 // -------------------------------------------------------------- app state ---
 const S = {
-  org: "random", childhood: "random", mode: "free", helpOpen: false,
+  org: "lizard", ctrl: false, mode: "free", helpOpen: false,     // ctrl: the lizard's own evolved controller is running
   stepsSinceSeed: 0, demoPending: false, demoAt: 0,
-  cutUntil: 0, cutEnd: 0, cutOn: false, cutRect: null, box: null,
-  tx: null, tx2: 0, saved: null, savedOrg: "random", savedSteps: 0, smallAt: 0,
-  vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0,
+  ghostT0: -1e9,                       // when the demo blast landed
+  tx: null, tx2: 0, saved: null, savedSteps: 0,
+  vital: 1, cx: 48, cy: 48, lastActivity: now(), lastAttract: 0, deadAt: 0, blobAt: 0, smallAt: 0,
 };
 const TX_WOUND = [50, 50];                // where the challenge wound lands, in cells
-const CUT_X = 48;                         // the childhood demo amputates everything left of this column
-const CUT_FULL = [-1, -1, CUT_X, WH + 1]; // the whole column; amputate() narrows it to where the lizard is
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 function markActivity() { S.lastActivity = now(); }
 
@@ -805,66 +790,67 @@ function toast(text, ms = 4800) {
 }
 
 function clearTransient() {
-  S.demoPending = false; S.cutUntil = 0; S.cutOn = false; cutU.fill(0);
+  S.demoPending = false; S.ghostT0 = -1e9;
   blasts.forEach((b) => b.t0 = -1e9);
 }
 function regrow() {
-  seed(); S.stepsSinceSeed = 0; S.deadAt = S.blobAt = S.smallAt = 0; heal = 1;   // a seedling always grows at full strength
+  seed(); S.stepsSinceSeed = 0; S.deadAt = S.blobAt = S.smallAt = 0;
   lesion = 0; brush.speed = 0; brush.lastMoveAt = -9;              // and no leftover cursor wound sits on top of the seed
 }
 
-function setChildhood(c, silent) {
+// The toggle: the same lizard with its own evolved controller off or on. The
+// lizard grows up again in the chosen state, then takes the same big blast, so
+// the visitor can compare how it regrows.
+function setController(on, silent) {
   if (S.mode === "transplant") endTransplant(false);
-  S.childhood = c; S.org = c;
-  segEl.dataset.state = c;
-  segEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.child === c)));
+  S.ctrl = on;
+  segEl.dataset.state = on ? "on" : "off";
+  segEl.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.ctrl === "on") === on)));
   clearTransient(); regrow();
-  S.demoPending = !silent;                       // once regrown, the same amputation for both childhoods
+  S.demoPending = !silent;                       // once regrown, the same big blast for both states
   S.demoAt = GROWN_STEPS + Math.round(DEMO_DELAY * SIM_HZ);
-  if (!silent) toast(c === "none" ? "Growing up without signal channels." : "Growing up with random signal channels.", 2600);
+  if (!silent) toast(on ? "Growing up with its own evolved controller running." : "Growing up with no controller.", 2600);
 }
 function reset() {
   if (S.mode === "transplant") endTransplant(false);
   clearTransient(); regrow();
   toastEl.classList.remove("show");
 }
-function amputate() {
-  // only where the lizard actually is, so the screen does not look like it lost a half
+function demoBlast() {
   readVital();                                         // vitBuf now holds the lizard as it is right now
-  gl.bindTexture(gl.TEXTURE_2D, ghostTex);
+  gl.bindTexture(gl.TEXTURE_2D, ghostTex);             // kept, so the blasted-away tissue can linger as a ghost
   gl.texImage2D(gl.TEXTURE_2D, 0, FMT, WW, WH, 0, gl.RGBA, gl.FLOAT, vitBuf);
-  const b = S.box || [0, 0, WW, WH];
-  S.cutRect = [Math.max(-1, b[0] - 3), Math.max(-1, b[1] - 3), CUT_X, Math.min(WH + 1, b[3] + 4)];
-  cutU.set(S.cutRect);
-  S.cutUntil = S.cutEnd = now() + CUT_HOLD; S.cutOn = true;
-  toast(S.org === "none"
-    ? "Half cut away. This one cannot grow it back (illustrated)."
-    : "Half cut away. It grows back.", 4200);
+  S.ghostT0 = now();
+  fireBlast(S.cx, S.cy, DEMO_BLAST_R);                 // centred on the body
+  toast(S.ctrl
+    ? "Big blast. It grows back the same: the controller changes little."
+    : "Big blast. It grows back.", 4200);
 }
 
-// Transplant: the real defence-study pair from the paper's transfer matrix.
-// The visitor's lizard is snapshotted, the recipient is swapped in from its
-// own grown state, the donor's recorded tonic constant is injected, and a
-// challenge wound lands (in the paper, transfers were evaluated under damage).
-// Whatever happens, the visitor's lizard is restored afterwards.
+// Transplant: a sibling's controller, put into the visitor's own lizard. The
+// lizard is snapshotted, a clean grown state of the same organism goes on
+// screen, the donor's recorded tonic constant is injected, and a challenge
+// wound lands (in the paper, transfers were evaluated under damage). Whatever
+// happens, the visitor's lizard is restored afterwards.
 function transplant() {
   if (S.mode === "transplant") return;
   markActivity();
-  ensureHome(D.transplant.recipient);
-  S.saved = snap(); S.savedOrg = S.org; S.savedSteps = S.stepsSinceSeed;
+  ensureHome(S.org);
+  S.saved = snap(); S.savedSteps = S.stepsSinceSeed;
   clearTransient();
-  put(home[D.transplant.recipient]);
-  S.org = D.transplant.recipient; S.mode = "transplant";
+  put(home[S.org]);
+  S.mode = "transplant";
   const r = transplantBtn.getBoundingClientRect();
   S.tx = { t0: now(), wounded: false, wx: (r.left + r.width / 2) * dpr, wy: (r.top + r.height / 2) * dpr };
   transplantBtn.disabled = true;
-  toast("Sibling's tonic injected. In the paper, one transplanted controller killed 2 of the 5 siblings it was tried on.", 5400);
+  toast("A sibling's controller, transplanted. In the paper, this one was lethal to this lizard in every run.", 5400);
 }
 function endTransplant(announce) {
   if (S.mode !== "transplant") return;
   put(S.saved);
-  S.org = S.savedOrg; S.mode = "free";
-  S.stepsSinceSeed = S.savedSteps; S.deadAt = S.blobAt = 0;   // a seedling goes on growing where it left off
+  S.mode = "free";
+  S.stepsSinceSeed = S.savedSteps; S.deadAt = S.blobAt = S.smallAt = 0;   // a seedling goes on growing where it left off
+  readVital();
   S.tx2 = now();
   transplantBtn.disabled = false;
   if (announce) toast("Back to its own signals.", 2600);
@@ -885,15 +871,11 @@ function readVital() {
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   S.vital = aliveCount([vitBuf]) / (healthy[S.org] || 1);
   let sa = 0, sx = 0, sy = 0;                          // tissue centroid, world cells
-  let x0 = WW, y0 = WH, x1 = -1, y1 = -1;              // and its bounding box, living cells only
   for (let i = 3; i < vitBuf.length; i += 4) {
     const a = Math.min(1, Math.max(0, vitBuf[i])); if (a <= 0) continue;
-    const k = (i - 3) >> 2, x = k % WW, y = (k / WW) | 0;
-    sa += a; sx += a * (x + 0.5); sy += a * (y + 0.5);
-    if (vitBuf[i] > 0.1) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const k = (i - 3) >> 2; sa += a; sx += a * ((k % WW) + 0.5); sy += a * (((k / WW) | 0) + 0.5);
   }
   S.cx = sa ? sx / sa : 48; S.cy = sa ? sy / sa : 48;
-  S.box = x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1];
 }
 function attractBlast() {
   // a blast aimed at the body: shows regeneration to someone just walking past
@@ -904,10 +886,10 @@ function attractBlast() {
   fireBlast((k % WW) + 0.5, ((k / WW) | 0) + 0.5, 5 + Math.random() * 3);
 }
 
-// home state per organism: its settled lizard, grown from the seed. Used as the
-// transplant recipient and as each organism's "full size" for the vital sign.
-// It grows on the background world, a few steps per frame after the first frame,
-// so startup does not wait on it; whoever needs one first calls ensureHome.
+// home state: the lizard's settled form, grown from the seed. Used as the clean
+// grown state a transplant starts from, and as the lizard's "full size" for the
+// vital sign. It grows on the background world, a few steps per frame after the
+// first frame, so startup does not wait on it; whoever needs it first calls ensureHome.
 const HOME_STEPS = 224, WARM_PER_FRAME = 4;
 const home = {}, warm = { k: null, n: 0 };
 const noFx = (o) => ({ fire: o.fireRate, fireScale: o.fireScale, mouse: [0, 0], lesion: 0, blasts: noBlasts, cut: noCut });
@@ -930,7 +912,7 @@ seed(bg);
 for (const k of Object.keys(org)) stepOrg(org[k], noFx(org[k]), bg);
 performance.mark("nca:compiled");
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-if (reducedMotion) { ensureHome("random"); put(home.random); S.stepsSinceSeed = GROWN_STEPS + 1; } else seed();
+if (reducedMotion) { ensureHome("lizard"); put(home.lizard); S.stepsSinceSeed = GROWN_STEPS + 1; } else seed();
 
 // ---------------------------------------------------------------- loop ---
 let last = now(), acc = 0, fps = 60, vitAt = 0, stepsAcc = 0, hudAt = 0, booted = false;
@@ -945,19 +927,17 @@ function update(t, dt) {
   lesion += (targetLesion - lesion) * 0.3; if (lesion < 0.05) lesion = 0;
   brush.speed *= 0.92;
 
-  if (S.demoPending && S.stepsSinceSeed >= S.demoAt) { S.demoPending = false; amputate(); }
-  if (S.cutOn && t >= S.cutUntil) { S.cutOn = false; cutU.fill(0); }
+  if (S.demoPending && S.stepsSinceSeed >= S.demoAt) { S.demoPending = false; demoBlast(); }
 
   if (S.mode === "transplant") {
     const e = t - S.tx.t0;
     if (!S.tx.wounded && e >= TX_WOUND_AT) { S.tx.wounded = true; fireBlast(TX_WOUND[0], TX_WOUND[1], BLAST_R); }
     if (e >= TX_END) endTransplant(true);
   }
-  tonic += ((S.mode === "transplant" ? 1 : 0) - tonic) * Math.min(1, dt * 9);
-  // ILLUSTRATION: only the grown "no channels" organism gets weakened regrowth
-  const healTarget = (S.org === "none" && S.mode === "free" && S.stepsSinceSeed > GROWN_STEPS) ? FRAGILE_HEAL : 1;
-  heal += (healTarget - heal) * Math.min(1, dt * 5);
-  mod = S.mode === "transplant" ? D.transplant.tonic : [0, 0, 0];
+  // tonic tint: full while a sibling's controller is in charge, soft while the lizard's own is running
+  tonic += ((S.mode === "transplant" ? 1 : S.ctrl ? 0.45 : 0) - tonic) * Math.min(1, dt * 9);
+  // the paper's controllers emit a flat constant (a tonic), so each one is injected as that constant
+  mod = S.mode === "transplant" ? D.tonics.donor : (S.ctrl ? D.tonics.own : [0, 0, 0]);
 
   let sk = 0;      // sick look: tissue lost, or (under a foreign tonic) tissue growing wild
   if (S.mode === "transplant") sk = clamp((S.vital - 1.25) / 0.9, 0, 1);
@@ -974,10 +954,8 @@ function update(t, dt) {
       if (S.vital > BLOB_VITAL) { if (!S.blobAt) S.blobAt = t; else if (t - S.blobAt > 4) reborn("Overgrown. Regrowing from a single cell."); }
       else S.blobAt = 0;
       // the real network sometimes heals into a runt; that is honest, but not much fun to look at
-      if (S.org !== "none") {
-        if (S.vital < SMALL_VITAL) { if (!S.smallAt) S.smallAt = t; else if (t - S.smallAt > SMALL_SECS) reborn("Regrew small. Regrowing from a single cell."); }
-        else S.smallAt = 0;
-      }
+      if (S.vital < SMALL_VITAL) { if (!S.smallAt) S.smallAt = t; else if (t - S.smallAt > SMALL_SECS) reborn("Regrew small. Regrowing from a single cell."); }
+      else S.smallAt = 0;
     }
   }
 
@@ -989,16 +967,14 @@ function update(t, dt) {
   updateCamera();
 
   const idle = t - S.lastActivity;
-  // (only the robust organism: the fragile one is meant to keep its wounds, and
-  // repeated blasts on it would slowly puff it up instead)
-  if (S.mode === "free" && S.org !== "none" && !S.demoPending && idle > ATTRACT_IDLE && t - S.lastAttract > ATTRACT_EVERY &&
+  if (S.mode === "free" && !S.demoPending && idle > ATTRACT_IDLE && t - S.lastAttract > ATTRACT_EVERY &&
       S.stepsSinceSeed > GROWN_STEPS && S.vital > 0.6) {
     S.lastAttract = t;
     // nobody is watching closely: if the last blast was not healed back, start over instead of wearing it down
     if (S.vital < 0.85) regrow(); else attractBlast();
   }
-  if (idle > IDLE_RESET) {                            // the next visitor gets a clean lizard
-    setChildhood("random", true); S.lastActivity = t;             // re-arm: reset once, not every frame
+  if (idle > IDLE_RESET) {                            // the next visitor gets a clean lizard, controller off
+    setController(false, true); S.lastActivity = t;             // re-arm: reset once, not every frame
   }
 }
 function reborn(msg) { clearTransient(); regrow(); if (msg) toast(msg, 3200); }
@@ -1015,9 +991,8 @@ function draw(t) {
   gl.uniform1f(du.uLesion, lesion);
   gl.uniform1f(du.uBrush, (!S.helpOpen && brush.type === "mouse" && brush.inside) ? Math.max(lesion, 2.2) : 0);
   gl.uniform4fv(du.uBlast, blastDisp);
-  const veil = S.cutOn ? 1 : clamp(1 - (t - S.cutEnd) / 0.9, 0, 1);
-  gl.uniform4fv(du.uCut, veil > 0 ? new Float32Array(S.cutRect || CUT_FULL) : noCut);
-  gl.uniform1f(du.uCutStr, veil);
+  const ge = t - S.ghostT0;
+  gl.uniform1f(du.uGhostStr, ge < GHOST_SOLID ? 1 : clamp(1 - (ge - GHOST_SOLID) / GHOST_FADE, 0, 1));
   let wave = NO_WAVE;
   if (S.tx && t - S.tx.t0 < 1.1) { const e = t - S.tx.t0; wave = new Float32Array([S.tx.wx, S.tx.wy, e * 2600 * dpr, 1 - e / 1.1]); }
   else if (S.tx2 && t - S.tx2 < 0.9) { const e = t - S.tx2; wave = new Float32Array([canvas.width / 2, canvas.height * viewAnchor, e * 2600 * dpr, 0.6 * (1 - e / 0.9)]); }
@@ -1052,14 +1027,14 @@ function loop() {
 
   if (Q.debug && t - hudAt > 0.5) {
     const d = t - hudAt; hudAt = t;
-    dbgEl.textContent = `${fps.toFixed(0)} fps · ${(stepsAcc / d).toFixed(0)} steps/s · vital ${S.vital.toFixed(2)} · ${S.org}/${S.mode} · baked ${window.__baked.join("")} · dpr ${dpr.toFixed(2)} · gl ${gl.getError()}`;
+    dbgEl.textContent = `${fps.toFixed(0)} fps · ${(stepsAcc / d).toFixed(0)} steps/s · vital ${S.vital.toFixed(2)} · ${S.org}/${S.mode}${S.ctrl ? "/ctrl" : ""} · baked ${window.__baked.join("")} · dpr ${dpr.toFixed(2)} · gl ${gl.getError()}`;
     stepsAcc = 0;
   }
   warmUp();                                          // home states, a few background steps per frame
 }
 
 // -------------------------------------------------------------------- ui ---
-const segEl = document.getElementById("childhood");
+const segEl = document.getElementById("controller");
 const transplantBtn = document.getElementById("transplantBtn");
 const helpEl = document.getElementById("help");
 const helpBtn = document.getElementById("helpBtn");
@@ -1071,7 +1046,7 @@ function setHelp(open) {
   helpEl.classList.toggle("show", open);
   if (open) { document.getElementById("helpClose").focus(); markActivity(); } else helpBtn.focus();
 }
-segEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { markActivity(); setChildhood(b.dataset.child, false); }));
+segEl.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { markActivity(); setController(b.dataset.ctrl === "on", false); }));
 document.getElementById("resetBtn").addEventListener("click", () => { markActivity(); reset(); });
 transplantBtn.addEventListener("click", transplant);
 helpBtn.addEventListener("click", () => { markActivity(); setHelp(true); });
@@ -1084,8 +1059,7 @@ addEventListener("keydown", (e) => {
   if (S.helpOpen) return;
   if (k === "r") reset();
   else if (k === "t") transplant();
-  else if (k === "1") setChildhood("none", false);
-  else if (k === "2") setChildhood("random", false);
+  else if (k === "c") setController(!S.ctrl, false);
   else if (k === "g") gridOn = 1 - gridOn;
 });
 // paper link + QR: fill PAPER_URL / QR_SRC at the top of this script
@@ -1101,7 +1075,7 @@ function flush() {                   // dev: block until everything submitted so
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px);
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 }
-window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, heal: () => heal, fireBlast, setChildhood, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
+window.__demo = { S, org, home, healthy, advance, clock: now, brush, lesion: () => lesion, mod: () => mod, fireBlast, setController, transplant, reset, regrow, snap, put, stepOrg, seed, draw, flush };
 
 // ?verify=1 (dev): replay export_weights.py --browser-ref with every cell
 // forced to fire and compare the GPU's 16-channel state with the reference.
